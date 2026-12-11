@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">CONFIGURACIÓN · ACCESO</div><h1>Usuarios y permisos</h1><p class="muted">Administra las cuentas admin, sus permisos operativos y su estado de acceso.</p></div><button class="btn btn-primary" type="button" data-open-dialog="user-dialog">＋ Nuevo usuario admin</button></div>
+<div class="readonly-banner root-banner"><span>♙</span><span><strong>Control de acceso root.</strong> Solo existen los roles root y admin. Root crea las cuentas y define qué operaciones puede realizar cada administrador.</span></div>
+<section class="card"><div class="card-heading"><div><h2>Cuentas del sistema</h2><p><span id="user-count">{{ users|length }}</span> cuentas · root supervisor y usuarios admin</p></div><label class="search-box small-search"><span>⌕</span><input id="user-search" type="search" placeholder="Buscar usuario…"></label></div>
+  <div class="table-wrap"><table><thead><tr><th>USUARIO</th><th>CORREO</th><th>ROL</th><th>PERMISOS OPERATIVOS</th><th>ESTADO DE ACCESO</th><th>ACCIONES DE ROOT</th></tr></thead><tbody id="users-table-body"></tbody></table></div>
+  <div class="table-bottom"><span>Las cuentas eliminadas se desactivan y conservan con su historial.</span><span class="soft-label">El usuario root no se puede desactivar</span></div>
+</section>
+<script nonce="{{ csp_nonce() }}" type="application/json" id="initial-users">{{ users|tojson }}</script>
+<script nonce="{{ csp_nonce() }}" type="application/json" id="admin-permissions">{{ admin_permissions|tojson }}</script>
+<dialog class="modal" id="user-dialog"><form method="dialog" class="modal-content" id="user-form">
+  <div class="modal-heading"><div><span class="modal-icon">♙</span><span><h2 id="user-dialog-title">Crear usuario admin</h2><p>El nuevo usuario tendrá el rol Operador. Root conserva la supervisión.</p></span></div><button class="icon-button" type="button" data-dialog-close aria-label="Cerrar">×</button></div>
+  <input type="hidden" name="user-id">
+  <div class="form-grid">
+    <label>Nombre y apellido<input name="name" required placeholder="Ej. Daniela Silva"></label>
+    <label>Correo de acceso<input name="email" type="email" required placeholder="nombre@fundaprofaces.org"></label>
+    <label class="full-field" id="password-field">Contraseña inicial<input name="password" type="password" minlength="8" required placeholder="Mínimo 8 caracteres"><small id="password-help">El usuario deberá cambiarla al ingresar por primera vez.</small></label>
+  </div>
+  <fieldset class="permissions-fieldset"><legend>Permisos operativos del admin</legend><p>Selecciona los módulos habilitados para esta cuenta.</p><div class="permission-options">{% for permission in admin_permissions %}<label><input type="checkbox" name="permissions" value="{{ permission.key }}" checked><span>{{ permission.label }}</span></label>{% endfor %}</div></fieldset>
+  <div class="demo-info">La contraseña se guarda únicamente como hash. Al restablecerla, se revocan las sesiones abiertas y el usuario deberá cambiarla al ingresar.</div>
+  <div class="modal-actions"><button class="btn btn-secondary" type="button" data-dialog-cancel>Cancelar</button><button class="btn btn-primary" value="save">Crear usuario</button></div>
+</form></dialog>
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/users.js') }}"></script>
+{% endblock %}

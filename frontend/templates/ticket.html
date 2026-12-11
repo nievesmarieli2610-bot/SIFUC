@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="{{ csrf_token() }}"><title>Comprobante de pago · {{ invoice.number }}</title><link rel="stylesheet" href="{{ url_for('static', filename='css/print_ticket_76mm.css') }}"></head>
+<body class="ticket-page" data-session-active="{{ 'true' if role else 'false' }}" data-session-timeout-ms="{{ session_timeout_ms }}">
+  <div class="print-toolbar"><a href="{{ url_for('main.dashboard') }}">← Volver</a><span>Vista previa · Epson TM-U220PD · 76 mm</span><div class="ticket-actions">{% if is_admin and can('facturacion') and invoice.status != 'Anulada' %}<button class="cancel-invoice-button" type="button" data-open-cancel-dialog>Anular comprobante</button>{% elif invoice.status == 'Anulada' %}<strong class="voided-label">Comprobante anulado</strong>{% endif %}<button type="button" data-print>Imprimir comprobante</button></div></div>
+  <main class="ticket">
+    <header class="ticket-center"><div class="ticket-logo"><img src="{{ url_for('static', filename='images/logo-fundaprofaces.png') }}" alt="Logo FUNDAPROFACES"></div><strong>{{ company.name }}</strong><span>FUNDAPROFACES · FACES - UC</span><span>{{ company.address }}</span><span>Tel. {{ company.phone }}</span><span id="ticket-state">ESTADO: {{ invoice.status|upper }}</span></header>
+    <p class="ticket-canceled" id="ticket-status" {% if invoice.status != 'Anulada' %}hidden{% endif %}>COMPROBANTE ANULADO · INVENTARIO RESTITUIDO</p>
+    <div class="ticket-rule"></div><div class="ticket-center ticket-title"><strong>COMPROBANTE DE PAGO · NO FISCAL</strong><span id="ticket-number">{{ invoice.number }}</span><small>No sustituye un documento fiscal</small></div><div class="ticket-rule"></div>
+    <div class="ticket-line"><span>Fecha:</span><span id="ticket-date">{{ invoice.issue_date }}</span></div><div class="ticket-line"><span>Cliente:</span><span id="ticket-customer">{{ invoice.customer }}</span></div>
+    {% if invoice.customer_phone %}<div class="ticket-line"><span>Teléfono:</span><span>{{ invoice.customer_phone }}</span></div>{% endif %}
+    {% if invoice.seller %}<div class="ticket-line"><span>Atendido por:</span><span>{{ invoice.seller }}</span></div>{% endif %}
+    {% if invoice.payment_due_date %}<div class="ticket-line"><span>Vence:</span><span>{{ invoice.payment_due_date }}</span></div>{% endif %}
+    <div class="ticket-rule"></div><div class="ticket-payment-heading">DETALLE DE PAGO</div><div id="ticket-payments">
+      {% for payment in invoice.payments %}{% set destination = company.payment_destinations.get(payment.method, {}) %}<div class="ticket-payment"><strong>{{ payment.method }} · {{ payment.validation_status }}</strong><span>Fecha: {{ payment.paid_at }}</span>{% if payment.validated_at %}<span>Validado: {{ payment.validated_at }}</span>{% endif %}<span>Monto recibido: {{ payment.amount }} {{ payment.currency }}</span>{% if payment.equivalent_usd and payment.currency == 'Bs.' %}<span>Equivalente USD: $ {{ payment.equivalent_usd }}</span>{% endif %}{% if payment.method in ['Pago Móvil', 'Transferencia'] %}{% if destination.bank %}<span>Banco: {{ destination.bank }}{% if destination.bank_code %} · Código: {{ destination.bank_code }}{% endif %}</span>{% endif %}{% if destination.account %}<span>Cuenta: {{ destination.account }}</span>{% endif %}{% if destination.phone %}<span>Teléfono: {{ destination.phone }}</span>{% endif %}{% if destination.identity %}<span>RIF / Cédula: {{ destination.identity }}</span>{% endif %}{% if payment.reference %}<strong>Referencia: {{ payment.reference }}</strong>{% endif %}{% endif %}</div>{% endfor %}
+    </div>
+    <div class="ticket-rule"></div><div class="ticket-item ticket-item-head"><span>DESCRIPCIÓN</span><span>IMPORTE</span></div><div id="ticket-items">{% for item in invoice["items"] %}<div class="ticket-item"><span>{{ item.name }} × {{ item.quantity }}</span><span>$ {{ item.line_total|money }}</span></div>{% endfor %}</div>
+    <div class="ticket-rule"></div><div class="ticket-line"><span>Subtotal</span><span id="ticket-subtotal">$ {{ invoice.total|money }}</span></div><div class="ticket-line ticket-total"><strong>TOTAL USD</strong><strong id="ticket-total">$ {{ invoice.total|money }}</strong></div>
+    <div class="ticket-line"><span>Abonado validado</span><span>$ {{ invoice.paid_total|money }}</span></div><div class="ticket-line"><span>Saldo pendiente</span><span>$ {{ invoice.balance|money }}</span></div><div class="ticket-line"><span>Estado de pago</span><strong>{{ invoice.payment_status }}</strong></div><div class="ticket-line"><span>Tasa BCV ({{ invoice.issue_date }})</span><span id="ticket-rate">Bs. {{ invoice.rate|money }}</span></div><div class="ticket-line"><span>Equivalente</span><span id="ticket-bs-total">Bs. {{ invoice.total_bs|money }}</span></div>
+    <div class="ticket-rule"></div><p class="ticket-center ticket-thanks">¡Gracias por tu compra!<br>{{ company.ticket_message }}</p>
+  </main>
+  {% if is_admin and invoice.status != 'Anulada' %}
+  <dialog class="cancel-dialog" id="cancel-invoice-dialog"><form id="cancel-invoice-form">
+    <div class="cancel-dialog-heading"><h2>Anular comprobante {{ invoice.number }}</h2><button type="button" class="cancel-dialog-close" data-cancel-dialog aria-label="Cerrar">×</button></div>
+    <p>La anulación devolverá los productos al inventario y generará reversos pendientes. El egreso de caja y contabilidad solo se registrará cuando confirmes el reembolso realmente pagado.</p>
+    <label for="cancel-reason">Motivo de anulación</label>
+    <textarea id="cancel-reason" name="reason" maxlength="300" required></textarea>
+    <div class="cancel-dialog-actions"><button type="button" data-cancel-dialog>Cancelar</button><button type="submit">Confirmar anulación</button></div>
+  </form></dialog>
+  {% endif %}
+  <div class="ticket-toast" id="ticket-toast" aria-live="polite"></div>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/api.js') }}"></script>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/invoice.js') }}"></script>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/print.js') }}"></script>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/session.js') }}"></script>
+</body></html>

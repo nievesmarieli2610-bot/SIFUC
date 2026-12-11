@@ -1,0 +1,31 @@
+# TLS reverse proxy. Start together with the production Compose files:
+# docker compose --env-file .env -f backend/docker-compose.yml -f backend/docker-compose.prod.yml -f backend/docker-compose.proxy.yml up -d --build
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    environment:
+      TLS_DOMAIN: ${TLS_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+
+  app:
+    environment:
+      COOKIE_SECURE: "true"
+      ALLOW_INSECURE_HTTP: "false"
+      TRUST_PROXY: "true"
+      TRUST_PROXY_HOPS: "1"
+
+volumes:
+  caddy_data:
+  caddy_config:

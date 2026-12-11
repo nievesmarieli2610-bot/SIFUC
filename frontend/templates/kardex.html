@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">INVENTARIO · TRAZABILIDAD</div><h1>Kardex de inventario</h1><p class="muted">Historial de entradas, salidas y ajustes de existencias.</p></div><a class="btn btn-secondary" href="{{ url_for('main.products') }}">← Volver a productos</a></div>
+<div class="toolbar card">
+  <label class="search-box"><span>⌕</span><input id="kardex-search" type="search" placeholder="Buscar producto, referencia o movimiento…"></label>
+  <label class="filter-label">Tipo <select id="kardex-filter"><option value="">Todos los movimientos</option><option>COMPRA</option><option>VENTA</option><option>MERMA</option><option>AJUSTE</option><option>ANULACION</option></select></label>
+  <label class="filter-label">Producto <select id="kardex-product"><option value="">Todos los productos</option>{% for product in products %}<option value="{{ product.code }}">{{ product.name }}</option>{% endfor %}</select></label>
+</div>
+<section class="card"><div class="card-heading"><div><h2>Movimientos de inventario</h2><p>Saldo resultante por cada operación</p></div><span class="soft-label">Más recientes primero</span></div>
+<div class="table-wrap"><table id="kardex-table"><thead><tr><th>FECHA Y HORA</th><th>PRODUCTO</th><th>TIPO</th><th>REFERENCIA</th><th class="align-right">CANTIDAD</th><th class="align-right">SALDO</th><th>DETALLE</th></tr></thead><tbody>
+{% for movement in kardex %}<tr data-kardex-row data-kind="{{ movement.type }}" data-product="{{ movement.product_code }}" data-search="{{ (movement.date ~ movement.product ~ movement.reference ~ movement.note)|lower }}"><td>{{ movement.date }}</td><td><strong>{{ movement.product }}</strong></td><td><span class="badge movement-{{ movement.type|lower|replace('ó','o') }}">{{ movement.type }}</span></td><td class="code">{{ movement.reference }}</td><td class="align-right {{ 'positive' if movement.quantity > 0 else 'negative' }}">{{ '+' if movement.quantity > 0 else '' }}{{ movement.quantity }}</td><td class="align-right amount">{{ movement.balance }}</td><td>{{ movement.note }}</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="table-bottom"><span><span id="kardex-count">{{ kardex|length }}</span> movimientos visibles</span><span class="soft-label">Consultable por admin y root</span></div>
+</section>
+{% endblock %}

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>{{ title or 'Panel principal' }} · Fundaprofaces v3</title>
+  <script nonce="{{ csp_nonce() }}">document.documentElement.dataset.theme = localStorage.getItem("fundaprofaces-theme") === "dark" ? "dark" : "light";</script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+<body data-session-active="{{ 'true' if role else 'false' }}" data-session-timeout-ms="{{ session_timeout_ms }}">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="{{ url_for('main.dashboard') }}"><span class="brand-logo"><img src="{{ url_for('static', filename='images/logo-fundaprofaces.png') }}" alt=""></span><span>FUNDAPROFACES<small>Gestión comercial</small></span></a>
+      <div class="workspace-label">ESPACIO DE TRABAJO</div>
+      <nav class="side-nav" aria-label="Navegación principal">
+        <a class="nav-link {{ 'active' if request.path == '/dashboard' else '' }}" href="{{ url_for('main.dashboard') }}"><span class="nav-icon">⌂</span>Panel principal</a>
+        <div class="nav-section">VENTAS · PRODUCTOS BASE</div>
+        {% if is_admin and can('facturacion') %}<a class="nav-link {{ 'active' if request.path == '/pos' else '' }}" href="{{ url_for('main.pos') }}"><span class="nav-icon">▣</span>Punto de venta<span class="nav-tag">POS</span></a>{% endif %}
+        {% if can('facturacion') %}<a class="nav-link {{ 'active' if request.path == '/pagos/seguimiento' else '' }}" href="{{ url_for('main.payment_follow_up') }}"><span class="nav-icon">↗</span>Pagos y seguimiento</a>{% endif %}
+        {% if can('productos') %}<a class="nav-link {{ 'active' if request.path == '/productos' else '' }}" href="{{ url_for('main.products') }}"><span class="nav-icon">▦</span>Productos e inventario</a>
+        <a class="nav-link {{ 'active' if request.path == '/kardex' else '' }}" href="{{ url_for('main.kardex_view') }}"><span class="nav-icon">↕</span>Kardex</a>{% endif %}
+        {% if can('prestamos') %}
+        <div class="nav-section">PRÉSTAMOS · EQUIPOS</div>
+        <a class="nav-link {{ 'active' if request.path.startswith('/prestamos') else '' }}" href="{{ url_for('main.equipment_loans') }}"><span class="nav-icon">▣</span>Equipos y préstamos</a>
+        {% endif %}
+        <div class="nav-section">OPERACIONES</div>
+        {% if can('compras') %}<a class="nav-link {{ 'active' if request.path == '/compras' else '' }}" href="{{ url_for('main.purchases') }}"><span class="nav-icon">⇩</span>Compras y entradas</a>{% endif %}
+        {% if can('egresos') %}<a class="nav-link {{ 'active' if request.path == '/gastos' else '' }}" href="{{ url_for('main.expenses') }}"><span class="nav-icon">↗</span>Gastos y mermas</a>{% endif %}
+        {% if can('caja') %}<a class="nav-link {{ 'active' if request.path == '/caja' else '' }}" href="{{ url_for('main.cash') }}"><span class="nav-icon">▤</span>Corte de caja</a>{% endif %}
+        {% if can('reportes') %}<a class="nav-link {{ 'active' if request.path == '/reporte' else '' }}" href="{{ url_for('main.report') }}"><span class="nav-icon">▧</span>Reportes</a>{% endif %}
+        {% if is_root %}
+        <div class="nav-section">SUPERVISIÓN</div>
+        <a class="nav-link {{ 'active' if request.path == '/auditoria' else '' }}" href="{{ url_for('main.audit') }}"><span class="nav-icon">◷</span>Bitácora de auditoría</a>
+        <a class="nav-link {{ 'active' if request.path == '/usuarios' else '' }}" href="{{ url_for('main.users') }}"><span class="nav-icon">♙</span>Usuarios y permisos</a>
+        <a class="nav-link {{ 'active' if request.path == '/empresa' else '' }}" href="{{ url_for('main.company') }}"><span class="nav-icon">▣</span>Empresa</a>
+        {% endif %}
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="user-card"><span class="avatar">{{ current_user.full_name[:2]|upper }}</span><span><strong>{{ current_user.full_name }}</strong><small>{{ role_label }}</small></span></div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="mobile-menu" type="button" aria-label="Abrir menú" data-menu-toggle>☰</button>
+        <div class="breadcrumb"><span>Fundaprofaces</span><b>/</b><strong>{{ title }}</strong></div>
+        <div class="topbar-actions">
+          <div class="rate-pill"><span class="rate-icon">↗</span><span><small>TASA BCV · HOY</small><strong id="current-rate-display">{% if rate_available %}Bs. {{ rate|money }}{% else %}Sin registrar{% endif %}</strong></span></div>
+          {% if is_root %}<button class="btn btn-secondary btn-sm topbar-sync" type="button" id="sync-rate-button">Sincronizar</button>{% endif %}
+          <button class="theme-toggle" type="button" data-theme-toggle aria-label="Cambiar a modo oscuro" aria-pressed="false" title="Cambiar a modo oscuro"><span aria-hidden="true">☾</span></button>
+          <form action="{{ url_for('auth.logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="exit-link" type="submit" title="Cerrar sesión">Cerrar sesión</button></form>
+        </div>
+      </header>
+      <section class="content">
+        {% if is_root %}<div class="readonly-banner"><span>◉</span><span><strong>Vista de solo lectura operativa</strong> · Puedes consultar movimientos y supervisar. Las acciones operativas están deshabilitadas.</span></div>{% endif %}
+        {% if bcv_rate_blocked %}<div class="readonly-banner rate-warning" role="alert"><span>!</span><span><strong>Alerta BCV: tasa descendente bloqueada.</strong> No se permiten cálculos automáticos. {% if is_root or (is_admin and can('reportes')) %}Registra una tasa operativa manual autorizada desde <a href="{{ url_for('main.report') }}">Reportes</a>.{% else %}Solicita a root que autorice una tasa manual desde Reportes.{% endif %}</span></div>{% endif %}
+        {% block content %}{% endblock %}
+      </section>
+    </main>
+  </div>
+  <div class="toast-region" id="toast-region" aria-live="polite">{% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="toast toast-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}"><span>{{ message }}</span><button class="toast-close" type="button" aria-label="Cerrar notificación">×</button></div>{% endfor %}{% endwith %}</div>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/api.js') }}"></script>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/operations.js') }}"></script>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/modals.js') }}"></script>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/pos.js') }}"></script>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/rates.js') }}"></script>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/session.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">INVENTARIO INDEPENDIENTE</div><h1>Préstamos de equipos</h1><p class="muted">Administra equipos prestables y sus constancias. Este inventario no afecta las existencias de venta.</p></div></div>
+
+{% if is_admin %}
+<section class="card loan-card">
+  <div class="card-heading"><div><h2>Registrar equipo prestable</h2><p>Los equipos se guardan en un inventario separado de los productos de venta.</p></div></div>
+  <form class="loan-form" id="equipment-form">
+    <label>Código de barras / código único<input name="code" maxlength="60" required autocomplete="off" placeholder="Escanea o escribe el código"></label>
+    <label>Nombre del equipo<input name="name" maxlength="150" required></label>
+    <label class="loan-full">Información / descripción técnica<textarea name="technical_description" maxlength="5000" rows="2"></textarea></label>
+    <label class="loan-full">Observaciones de estado<textarea name="condition_notes" maxlength="500" rows="2"></textarea></label>
+    <div class="loan-form-actions"><button class="btn btn-primary" type="submit">Guardar equipo</button></div>
+  </form>
+</section>
+
+<section class="card loan-card">
+  <div class="card-heading"><div><h2>Registrar préstamo</h2><p>Se genera una constancia de entrega independiente del ticket de venta.</p></div></div>
+  <form class="loan-form" id="loan-form">
+    <label>Escanear o escribir el código del equipo
+      <input id="loan-equipment-code" type="text" list="available-equipment-codes" maxlength="60" required autocomplete="off" autocapitalize="characters" placeholder="Enfoca aquí el lector o escribe el código" aria-describedby="loan-equipment-help">
+      <datalist id="available-equipment-codes">{% for item in equipment if item.availability == 'DISPONIBLE' %}<option value="{{ item.code }}" data-equipment-id="{{ item.id }}" data-equipment-name="{{ item.name }}"></option>{% endfor %}</datalist>
+      <input id="loan-equipment-id" type="hidden" name="equipment_id">
+      <small id="loan-equipment-help" class="table-sub">Lector USB/Bluetooth tipo teclado: escanea aquí y presiona Enter. También puedes escribir el código manualmente.</small>
+      <span id="loan-equipment-status" class="table-sub" role="status" aria-live="polite"></span>
+    </label>
+    <div><span class="field-label">Quién entrega</span><strong>{{ current_user.full_name }}</strong></div>
+    <label>Nombre completo de quien recibe<input name="recipient_name" maxlength="150" required></label>
+    <label>Cédula / identificación<input name="recipient_identity" maxlength="40" required></label>
+    <label>Teléfono o departamento<input name="recipient_contact" maxlength="120" required></label>
+    <label>Fecha prevista de devolución<input name="expected_return_date" type="date"></label>
+    <label>Condición al entregar<input name="condition_at_delivery" maxlength="500" placeholder="Se usa el estado del equipo si se deja vacío"></label>
+    <label>Lugar / departamento de entrega<input name="delivery_location" maxlength="150"></label>
+    <label class="loan-full">Observaciones<textarea name="observations" maxlength="5000" rows="2"></textarea></label>
+    <div class="loan-form-actions"><button class="btn btn-primary" type="submit" {% if not equipment|selectattr('availability', 'equalto', 'DISPONIBLE')|list %}disabled{% endif %}>Registrar préstamo y generar constancia</button></div>
+  </form>
+</section>
+{% endif %}
+
+<section class="card loan-card">
+  <div class="card-heading"><div><h2>Inventario de equipos prestables</h2><p>{{ equipment|length }} equipos registrados</p></div></div>
+  <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>EQUIPO / DETALLE</th><th>ESTADO</th><th>OBSERVACIONES</th></tr></thead><tbody>
+    {% for item in equipment %}<tr><td class="code">{{ item.code }}</td><td><strong>{{ item.name }}</strong><br><span class="table-sub">{{ item.technical_description }}</span></td><td><span class="badge {{ 'badge-success' if item.availability == 'DISPONIBLE' else 'badge-warn' }}">{{ item.availability }}</span></td><td>{{ item.condition_notes or '—' }}</td></tr>
+    {% else %}<tr><td colspan="4">Todavía no hay equipos prestables registrados.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<section class="card loan-card">
+  <div class="card-heading"><div><h2>Historial de préstamos</h2><p>{{ loans|length }} constancias registradas</p></div></div>
+  <div class="table-wrap"><table><thead><tr><th>NÚMERO / FECHA</th><th>EQUIPO</th><th>RECIBE</th><th>ENTREGA</th><th>DEVOLUCIÓN PREVISTA</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody>
+    {% for loan in loans %}<tr>
+      <td><strong>{{ loan.number }}</strong><br><span class="table-sub">{{ loan.loaned_at }}</span></td>
+      <td>{{ loan.equipment_code }} · {{ loan.equipment_name }}</td>
+      <td>{{ loan.recipient_name }}<br><span class="table-sub">{{ loan.recipient_identity }} · {{ loan.recipient_contact }}</span></td>
+      <td>{{ loan.delivered_by }}</td>
+      <td>{{ loan.expected_return_date or '—' }}</td>
+      <td><span class="badge {{ 'badge-warn' if loan.status == 'PRESTADO' else 'badge-success' }}">{{ loan.status }}</span></td>
+      <td><div class="loan-actions"><a class="btn btn-secondary btn-sm" href="{{ url_for('main.loan_certificate', loan_id=loan.id) }}">Constancia</a>{% if is_admin and loan.status == 'PRESTADO' %}<button class="btn btn-primary btn-sm" type="button" data-return-loan="{{ loan.id }}">Registrar devolución</button>{% endif %}</div></td>
+    </tr>{% else %}<tr><td colspan="7">No hay préstamos registrados.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/loans.js') }}"></script>
+{% endblock %}

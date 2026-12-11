@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+instance/
+.env
+.env.*
+!.env.example
+.vscode
+backups/
+*.sql.gz
+*.sql.gz.enc
+*.log
+.pytest_cache/
+*.md
+!README.md
+!version3/README.md

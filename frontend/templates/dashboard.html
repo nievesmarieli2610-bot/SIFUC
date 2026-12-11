@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading">
+  <div><div class="eyebrow">{{ dashboard.today.strftime('%d/%m/%Y') }}</div><h1>Bienvenido, {{ current_user.full_name }} <span class="wave">✦</span></h1><p class="muted">Resumen calculado desde las operaciones registradas.</p></div>
+  {% if is_admin and can('facturacion') %}<a href="{{ url_for('main.pos') }}" class="btn btn-primary">＋ Nueva venta</a>{% endif %}
+</div>
+<div class="quick-actions">
+  {% if is_admin and can('facturacion') %}<a class="quick-action primary-quick" href="{{ url_for('main.pos') }}"><span class="quick-icon">▣</span><span><strong>Nueva venta</strong><small>Abrir punto de venta</small></span><b>→</b></a>{% endif %}
+  {% if can('productos') %}<a class="quick-action" href="{{ url_for('main.products') }}"><span class="quick-icon">▦</span><span><strong>Ver inventario</strong><small>Productos y existencias</small></span><b>→</b></a>{% endif %}
+  {% if can('caja') %}<a class="quick-action" href="{{ url_for('main.cash') }}"><span class="quick-icon">▤</span><span><strong>{{ 'Corte de caja' if is_admin else 'Revisar caja' }}</strong><small>{{ 'Cuadrar turno' if is_admin else 'Cierres recientes' }}</small></span><b>→</b></a>{% endif %}
+  {% if can('compras') %}<a class="quick-action" href="{{ url_for('main.purchases') }}"><span class="quick-icon">⇩</span><span><strong>Compras</strong><small>Entradas registradas</small></span><b>→</b></a>{% endif %}
+  {% if is_root %}<a class="quick-action" href="{{ url_for('main.users') }}"><span class="quick-icon">♙</span><span><strong>Usuarios y permisos</strong><small>Crear, habilitar y asignar accesos</small></span><b>→</b></a>{% endif %}
+</div>
+<div class="section-title"><div><h2>Resumen financiero</h2><p>Mes actual · excluye comprobantes anulados</p></div>{% if can('reportes') %}<a class="text-link" href="{{ url_for('main.report') }}">Ver reporte completo →</a>{% endif %}</div>
+<div class="stats-grid">
+  <article class="stat-card"><div class="stat-top"><span>Ventas del mes</span><span class="stat-symbol green">↗</span></div><strong>$ {{ metrics.sales|money }}</strong><small class="trend neutral">Comprobantes vigentes</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Utilidad bruta</span><span class="stat-symbol burgundy">▤</span></div><strong>$ {{ metrics.gross_profit|money }}</strong><small class="trend neutral">Ventas menos costo vendido</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Inventario al costo CPP</span><span class="stat-symbol gold">▦</span></div><strong>$ {{ dashboard.inventory.products|sum(attribute='cost_total')|money }}</strong><small class="trend neutral">{{ dashboard.inventory.products|length }} productos activos</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Promedio por venta</span><span class="stat-symbol blue">◉</span></div><strong>$ {{ metrics.average_sale|money }}</strong><small class="trend neutral">{{ metrics.invoice_count }} comprobantes emitidos</small></article>
+</div>
+<div class="stats-grid">
+  <article class="stat-card"><div class="stat-top"><span>Utilidad neta operativa</span></div><strong>$ {{ metrics.operating_profit|money }}</strong><small class="trend neutral">Utilidad bruta menos gastos operativos</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Compras del período</span></div><strong>$ {{ metrics.purchases|money }}</strong><small class="trend neutral">Entradas de inventario</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Gastos operativos</span></div><strong>$ {{ metrics.expenses|money }}</strong><small class="trend neutral">No incluye compras ni mermas</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Mermas valorizadas</span></div><strong>$ {{ metrics.shrinkages|money }}</strong><small class="trend neutral">Costo de las bajas del período</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Flujo neto de caja</span></div><strong>$ {{ metrics.cash_flow|money }}</strong><small class="trend neutral">Cobros menos egresos</small></article>
+</div>
+<div class="dashboard-grid">
+  <section class="card">
+    <div class="card-heading"><div><h2>Últimos comprobantes</h2><p>Actividad reciente de ventas y pagos</p></div>{% if can('reportes') %}<a class="text-link" href="{{ url_for('main.report') }}">Ver todos →</a>{% endif %}</div>
+    <div class="table-wrap"><table><thead><tr><th>COMPROBANTE</th><th>CLIENTE</th><th>MÉTODO DE PAGO</th><th class="align-right">TOTAL</th><th>ESTADO</th></tr></thead><tbody>
+      {% for invoice in invoices %}<tr><td><a class="table-link" href="{{ url_for('main.ticket_by_number', invoice_number=invoice.number) }}">{{ invoice.number }}</a><small class="table-sub">{{ invoice.time }}</small></td><td>{{ invoice.customer }}</td><td><span class="payment-label">{{ invoice.method }}</span></td><td class="align-right amount">$ {{ invoice.total|money }}</td><td><span class="badge {{ 'badge-danger' if invoice.status == 'Anulada' else ('badge-warn' if invoice.status == 'Abonada' else 'badge-success') }}">{{ invoice.status }}</span></td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+  <section class="card stock-card">
+    <div class="card-heading"><div><h2>Alertas de stock bajo</h2><p>Productos por debajo del mínimo</p></div><span class="count-badge">{{ low_stock|length }}</span></div>
+    <div class="low-stock-list">
+      {% for product in low_stock %}<div class="stock-row"><span class="stock-product-icon">{{ product.name[:1] }}</span><span class="stock-product"><strong>{{ product.name }}</strong><small>{{ product.code }} · Mínimo {{ product.minimum }}</small></span><span class="stock-qty">{{ product.stock }}<small>{{ product.unit }}</small></span></div>{% else %}<p>No hay productos bajo el mínimo.</p>{% endfor %}
+    </div>
+    <a class="card-footer-link" href="{{ url_for('main.products') }}">Revisar inventario <span>→</span></a>
+  </section>
+</div>
+<section class="card payment-card">
+  <div class="card-heading"><div><h2>Ventas por método de pago</h2><p>Distribución de cobros del mes · $ {{ dashboard.payment_total|money }}</p></div><span class="soft-label">Este mes</span></div>
+  <div class="payment-breakdown">
+    <div class="payment-total"><div class="donut"><span>${{ dashboard.payment_total|money }}</span></div><small>Ventas cobradas</small></div>
+    <div class="payment-bars">
+      {% for method, amount in dashboard.payment_distribution.items() %}<div><span>{{ method }}</span><strong>$ {{ amount|money }}</strong><div class="bar"><i data-width="{{ dashboard.payment_percentages[method] }}"></i></div></div>{% else %}<p>Sin pagos registrados este mes.</p>{% endfor %}
+    </div>
+    <div class="rate-summary"><span class="rate-summary-icon">↗</span><small>TASA DE REFERENCIA BCV</small><strong>{% if rate_available %}Bs. {{ rate|money }}{% else %}Sin tasa registrada{% endif %}</strong><span>Último valor disponible</span></div>
+  </div>
+</section>
+<script nonce="{{ csp_nonce() }}">
+  document.querySelectorAll('[data-width]').forEach(function (el) {
+    var w = Number(el.getAttribute('data-width') || 0);
+    if (!Number.isFinite(w) || w < 0) w = 0;
+    if (w > 100) w = 100;
+    el.style.width = w + '%';
+  });
+</script>
+{% endblock %}

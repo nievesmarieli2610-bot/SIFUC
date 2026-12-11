@@ -1,0 +1,4 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="empty-state card"><span class="empty-icon">⛨</span><h1>Acceso no disponible</h1><p>Esta sección requiere un permiso que no está asignado a tu cuenta.</p><a class="btn btn-primary" href="{{ url_for('main.dashboard') }}">Volver al panel</a></div>
+{% endblock %}

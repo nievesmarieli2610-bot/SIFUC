@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Solicitud inválida · Fundaprofaces</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <div class="eyebrow">SOLICITUD INVÁLIDA</div>
+    <h1>No se pudo completar la solicitud</h1>
+    <p class="muted">{{ message or 'La solicitud contenía datos inválidos.' }}</p>
+    <div class="readonly-banner" role="alert"><span>!</span><span><strong>Detalle:</strong> {{ message or 'Solicitud inválida.' }}</span></div>
+    <p class="muted">Si la página estuvo abierta mucho tiempo, recárgala (Ctrl+F5) e inténtalo de nuevo.</p>
+    <a class="btn btn-primary" href="{{ url_for('auth.login') }}">Volver al inicio</a>
+  </main>
+</body>
+</html>

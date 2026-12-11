@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading">
+  <div><div class="eyebrow">INVENTARIO</div><h1>Productos</h1><p class="muted">Administra el catálogo y supervisa las existencias.</p></div>
+  {% if is_admin and can('productos') %}<div class="page-actions page-actions-inline"><button class="btn btn-secondary" type="button" data-open-dialog="import-dialog">📥 Importar CSV/Excel</button><button class="btn btn-primary" type="button" data-open-dialog="product-dialog">＋ Nuevo producto</button></div>{% endif %}
+</div>
+<div class="toolbar card">
+  <label class="search-box"><span>⌕</span><input id="product-search" type="search" placeholder="Buscar por nombre, código o código de barras…" autocomplete="off"></label>
+  <label class="filter-label">Categoría <select id="category-filter"><option value="">Todas</option>{% for category in categories %}<option>{{ category }}</option>{% endfor %}</select></label>
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('main.kardex_view') }}">↕ Ver Kardex</a>
+</div>
+<section class="card">
+  <div class="card-heading"><div><h2>Catálogo de productos</h2><p><span id="product-count">{{ products|length }}</span> productos en el catálogo</p></div><span class="soft-label">Existencias actualizadas</span></div>
+  <div class="table-wrap"><table id="products-table"><thead><tr><th>PRODUCTO</th><th>CÓDIGO / BARRAS</th><th>CATEGORÍA</th><th class="align-right">COSTO</th><th class="align-right">PRECIO</th><th class="align-right">STOCK</th><th>ESTADO</th><th></th></tr></thead><tbody>
+    {% for product in products %}
+    <tr data-product-row data-original-code="{{ product.code }}" data-name="{{ product.name|lower }}" data-code="{{ product.code|lower }}" data-barcode="{{ product.barcode }}" data-category="{{ product.category }}">
+      <td><span class="product-cell"><span class="product-thumb">{{ product.name[:1] }}</span><span><strong>{{ product.name }}</strong><small>{{ product.unit }}</small></span></span></td>
+      <td><span class="code">{{ product.code }}</span><small class="table-sub">{{ product.barcode }}</small></td><td>{{ product.category }}</td>
+      <td class="align-right">$ {{ product.cost|money }}</td><td class="align-right amount">$ {{ product.price|money }}</td>
+      <td class="align-right"><span class="stock-value {{ 'stock-low' if product.stock <= product.minimum else '' }}">{{ product.stock }}</span><small class="table-sub">Mín. {{ product.minimum }}</small></td>
+      <td><span class="badge {{ 'badge-neutral' if not product.active else ('badge-danger' if product.stock <= product.minimum else 'badge-success') }}">{{ 'Archivado' if not product.active else ('Stock bajo' if product.stock <= product.minimum else 'Disponible') }}</span></td>
+      <td><div class="row-actions"><a class="icon-button" href="{{ url_for('main.kardex_view', producto=product.code) }}" title="Ver Kardex">↕</a>{% if can('productos') %}<button class="icon-button" type="button" title="Editar producto" data-edit-product="{{ product.name }}" data-edit-code="{{ product.code }}" data-edit-barcode="{{ product.barcode }}" data-edit-category="{{ product.category }}" data-edit-cost="{{ product.cost|money }}" data-edit-price="{{ product.price|money }}" data-edit-stock="{{ product.stock }}" data-edit-minimum="{{ product.minimum }}">✎</button><button class="icon-button" type="button" title="Ajuste o merma" data-adjust-code="{{ product.code }}" data-open-dialog="adjust-dialog">±</button>{% if product.active %}<button class="icon-button" type="button" title="Archivar producto" data-archive-product="{{ product.code }}">⌫</button>{% endif %}{% endif %}</div></td>
+    </tr>{% endfor %}
+  </tbody></table></div>
+  <div class="table-bottom"><span>Mostrando <b id="visible-product-count">{{ products|length }}</b> de {{ products|length }} productos</span><span class="pagination">‹ <b>1</b> ›</span></div>
+</section>
+{% if is_admin and can('productos') %}
+<dialog class="modal" id="product-dialog"><form method="dialog" class="modal-content" id="product-form">
+  <div class="modal-heading"><div><span class="modal-icon">▦</span><span><h2 id="product-dialog-title">Nuevo producto</h2><p>Completa la información del artículo.</p></span></div><button class="icon-button" type="button" data-dialog-close aria-label="Cerrar">×</button></div>
+  <input type="hidden" name="original_code">
+  <div class="form-grid"><label>Nombre del producto<input name="name" required placeholder="Ej. Borrador blanco"></label><label>Código interno<input name="code" required placeholder="Ej. BOR-001"></label><label>Código de barras<input name="barcode" placeholder="Opcional"></label><label>Categoría<input name="category" required placeholder="Ej. Escritura"></label><label>Costo unitario ($)<input name="cost" inputmode="decimal" required placeholder="0,00"></label><label>Precio de venta ($)<input name="price" inputmode="decimal" required placeholder="0,00"></label><label>Existencia<input name="stock" type="number" min="0" step="0.0001" placeholder="0"></label><label>Stock mínimo<input name="minimum" type="number" min="0" step="0.0001" placeholder="0"></label><label class="full-field">Motivo de ajuste inicial / cambio de existencia<textarea name="reason" rows="2" placeholder="Obligatorio solo si cambia la existencia"></textarea></label></div>
+  <div class="modal-actions"><button class="btn btn-secondary" type="button" data-dialog-cancel>Cancelar</button><button class="btn btn-primary" value="save">Guardar producto</button></div>
+</form></dialog>
+<dialog class="modal" id="adjust-dialog"><form method="dialog" class="modal-content" id="adjust-form">
+  <div class="modal-heading"><div><span class="modal-icon">±</span><span><h2>Ajuste / merma</h2><p>Registra una variación de inventario.</p></span></div><button class="icon-button" type="button" data-dialog-close aria-label="Cerrar">×</button></div>
+  <div class="form-grid"><label>Producto<select name="code" required>{% for product in products if product.active %}<option value="{{ product.code }}">{{ product.name }} · {{ product.stock }} {{ product.unit }}</option>{% endfor %}</select></label><label>Tipo de movimiento<select name="kind"><option value="MERMA">Merma</option><option value="AJUSTE">Ajuste físico</option></select></label><label>Dirección<select name="direction"><option value="salida">Salida</option><option value="entrada">Entrada</option></select></label><label>Cantidad<input name="quantity" type="number" min="0.0001" step="0.0001" value="1" required></label><label class="full-field">Motivo<textarea name="reason" rows="3" placeholder="Describe el motivo del ajuste…" required></textarea></label></div>
+  <div class="modal-actions"><button class="btn btn-secondary" type="button" data-dialog-cancel>Cancelar</button><button class="btn btn-primary" value="save">Registrar movimiento</button></div>
+</form></dialog>
+<dialog class="modal" id="import-dialog"><form method="dialog" enctype="multipart/form-data" class="modal-content" id="import-form">
+  <div class="modal-heading"><div><span class="modal-icon">📥</span><span><h2>Importar productos desde archivo</h2>    <p>Sube un archivo .xlsx o .csv con las columnas: code, name, stock, minimum, cost, price (y opcionales category, unit, barcode, base_unit_name).</p></span></div><button class="icon-button" type="button" data-dialog-close aria-label="Cerrar">×</button></div>
+  <div class="field">
+    <label class="field-label">Archivo</label>
+    <input type="file" name="file" accept=".xlsx,.csv" required>
+  </div>
+  <div class="modal-actions"><button class="btn btn-secondary" type="button" data-dialog-cancel>Cancelar</button><button class="btn btn-primary" type="submit" value="save">Subir y previsualizar</button></div>
+</form></dialog>
+<script nonce="{{ csp_nonce() }}">
+document.getElementById("import-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const btn = event.submitter;
+  const formData = new FormData(event.target);
+  if (btn) { btn.disabled = true; btn.textContent = "Procesando…"; }
+  try {
+    const response = await fetch("/api/importaciones/preview", {
+      method: "POST",
+      body: formData,
+      headers: { "X-CSRFToken": document.querySelector('meta[name="csrf-token"]')?.content || "" }
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || "No se pudo previsualizar el archivo.");
+    }
+    const batch = await response.json();
+    window.location.href = `/importaciones/${batch.id}`;
+  } catch (error) {
+    window.showToast(error.message, "error");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Subir y previsualizar"; }
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

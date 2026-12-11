@@ -1,0 +1,65 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #F1F2F3; color: #000; font-family: "Courier New", monospace; font-size: 10pt; }
+.print-toolbar { display: flex; width: min(100% - 24px, 520px); justify-content: space-between; margin: 20px auto; font: 12px Arial, sans-serif; }
+.print-toolbar a { color: #000; text-decoration: none; }
+.print-toolbar button { padding: 9px 13px; border: 1px solid #111; background: #fff; color: #000; cursor: pointer; }
+.ticket-actions { display: flex; align-items: center; gap: 8px; }
+.print-toolbar .cancel-invoice-button { border-color: #8D2732; background: #8D2732; color: #fff; }
+.voided-label { color: #9A2531; font: 700 12px Arial, sans-serif; }
+.ticket-canceled { margin: 0 auto 10px; padding: 8px; border: 2px solid #A82331; color: #A82331; font-weight: bold; text-align: center; }
+.ticket-canceled[hidden] { display: none; }
+.cancel-dialog { width: min(420px, calc(100vw - 28px)); padding: 22px; border: 0; border-radius: 10px; box-shadow: 0 18px 50px #10182838; font: 14px Arial, sans-serif; }
+.cancel-dialog::backdrop { background: #17212D88; backdrop-filter: blur(2px); }
+.cancel-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.cancel-dialog-close { flex: 0 0 auto; width: 30px; height: 30px; border: 0; border-radius: 5px; background: #F1F2F4; color: #333; font-size: 21px; line-height: 1; cursor: pointer; }
+.cancel-dialog h2 { margin: 0; color: #202630; font-size: 19px; }
+.cancel-dialog p { color: #59636E; line-height: 1.5; }
+.cancel-dialog label { display: block; margin: 16px 0 6px; color: #313942; font-weight: 700; }
+.cancel-dialog textarea { width: 100%; min-height: 90px; padding: 9px; border: 1px solid #C9CDD3; border-radius: 5px; font: inherit; resize: vertical; }
+.cancel-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.cancel-dialog-actions button { min-height: 38px; padding: 0 12px; border: 1px solid #C9CDD3; border-radius: 5px; background: #fff; color: #333; cursor: pointer; }
+.cancel-dialog-actions button[type="submit"] { border-color: #8D2732; background: #8D2732; color: #fff; }
+.ticket-toast { position: fixed; right: 20px; bottom: 20px; z-index: 20; display: grid; width: min(440px, calc(100vw - 24px)); max-height: 55vh; gap: 9px; overflow-y: auto; }
+.ticket-toast-message { display: flex; align-items: flex-start; gap: 10px; max-width: 100%; padding: 14px 12px 14px 15px; border: 2px solid #4ADE80; border-radius: 8px; background: #14532D; color: #F0FDF4; box-shadow: 0 8px 24px #10182838; font: 700 14px/1.5 Arial, sans-serif; overflow-wrap: anywhere; }
+.ticket-toast-message::before { flex: 0 0 auto; color: #BBF7D0; content: "✓"; }
+.ticket-toast-message.toast-error { border-color: #F87171; background: #7F1D1D; color: #FEF2F2; }
+.ticket-toast-message.toast-error::before { color: #FECACA; content: "!"; }
+.ticket-toast-message.toast-warning { border-color: #FBBF24; background: #78350F; color: #FFFBEB; }
+.ticket-toast-message.toast-warning::before { color: #FDE68A; content: "!"; }
+.ticket-toast-message.toast-info { border-color: #60A5FA; background: #1E3A8A; color: #EFF6FF; }
+.ticket-toast-message.toast-info::before { color: #BFDBFE; content: "i"; }
+.ticket-toast .toast-close { flex: 0 0 auto; margin: -5px -5px 0 auto; padding: 0 5px; border: 0; background: transparent; color: inherit; font: 700 22px/1 Arial, sans-serif; cursor: pointer; }
+.ticket { width: 76mm; min-height: 120mm; margin: 0 auto 25px; padding: 5mm 4mm; background: #fff; box-shadow: 0 1px 12px #1112; }
+.ticket-center { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.ticket-logo { display: flex; width: 100%; max-width: 160px; margin: 0 auto 2mm; align-items: center; justify-content: center; overflow: hidden; }
+.ticket-logo img { display: block; width: 100%; max-width: 160px; height: auto; max-height: 40mm; object-fit: contain; }
+.ticket header strong { font-size: 12pt; letter-spacing: .04em; }
+.ticket header span { margin-top: 1mm; font-size: 8pt; }
+.ticket-rule { margin: 3mm 0; border-top: 1px dashed #000; }
+.ticket-title { gap: 1mm; font-size: 9pt; }
+.ticket-line, .ticket-item { display: flex; justify-content: space-between; gap: 4mm; margin: 1.7mm 0; font-size: 8.5pt; }
+.ticket-line > :last-child, .ticket-item > :last-child { text-align: right; }
+.ticket-item-head { margin-bottom: 2mm; font-size: 7.5pt; font-weight: bold; }
+.ticket-payment-heading { margin: 2mm 0; font-size: 8pt; font-weight: bold; }
+.ticket-payment { display: flex; flex-direction: column; gap: 1.2mm; padding: 1mm 0 2mm; font-size: 8pt; overflow-wrap: anywhere; }
+.ticket-payment strong { font-size: 8pt; }
+.refund-form { display: grid; gap: 5px; margin-top: 6px; padding: 8px; border: 1px solid #C9CDD3; border-radius: 5px; }
+.refund-form label { display: grid; gap: 3px; font-size: 8pt; }
+.refund-form input { width: 100%; padding: 5px; border: 1px solid #C9CDD3; border-radius: 4px; font: inherit; }
+.refund-form p { margin: 2px 0; color: #59636E; font-size: 7pt; }
+.refund-form button { min-height: 30px; border: 0; border-radius: 4px; background: #8D2732; color: #fff; cursor: pointer; }
+.ticket-total { margin-top: 2.5mm; font-size: 10pt; }
+.ticket-thanks { font-size: 9pt; line-height: 1.6; }
+.ticket-demo { margin-top: 4mm; font-size: 6.5pt; }
+@media print {
+  @page { size: 76mm auto; margin: 0; }
+  html, body { width: 76mm; margin: 0; background: #fff; }
+  body { font-size: 9pt; }
+  .print-toolbar, .ticket-toast, .cancel-dialog, .refund-form { display: none !important; }
+  .ticket { width: 76mm; min-height: 0; margin: 0; padding: 3mm 3.5mm; box-shadow: none; }
+  .ticket-logo, .ticket-logo img { max-width: 55mm; }
+  .ticket-logo { margin: 0 auto 2mm; }
+}
+@media (max-width: 560px) {
+  .ticket-toast { right: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: 60vh; }
+}

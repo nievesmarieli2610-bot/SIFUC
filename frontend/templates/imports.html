@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">IMPORTACIÓN MASIVA</div>
+    <h1>Importar productos desde Excel</h1>
+    <p class="muted">Sube un archivo .xlsx con las columnas: code, name, stock, minimum, cost, price (y opcionales category, unit, barcode, base_unit_name).</p>
+  </div>
+  <a class="btn btn-secondary" href="{{ url_for('main.products') }}">← Volver a productos</a>
+</div>
+
+<div class="card">
+  <div class="card-heading">
+    <div>
+      <h2>Paso 1 · Seleccionar archivo</h2>
+      <p>Solo archivos .xlsx. Máximo 2 MB.</p>
+    </div>
+  </div>
+
+  <form id="import-form" enctype="multipart/form-data">
+    <div class="field">
+      <label class="field-label">Archivo de Excel o CSV</label>
+      <input type="file" name="file" accept=".xlsx,.csv" required>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit" id="import-btn">Previsualizar importación</button>
+    </div>
+  </form>
+</div>
+
+{% if batch_id is not none %}
+<div class="card mt-1" id="preview-card">
+  <div class="card-heading">
+    <div>
+      <h2>Paso 2 · Previsualizar lote #{{ batch_id }}</h2>
+      <p>Archivo: {{ filename }}</p>
+    </div>
+  </div>
+
+  <div id="preview-status" class="alert alert-info">{{ status_message }}</div>
+
+  <table id="preview-table">
+    <thead>
+      <tr>
+        <th>Fila</th><th>Código</th><th>Nombre</th><th>Categoría</th><th>Stock</th><th>Mínimo</th><th>Costo</th><th>Precio</th><th>Estado</th><th>Errores</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr class="{% if row.is_valid %}row-valid{% else %}row-invalid{% endif %}">
+        <td>{{ row.row_number }}</td>
+        <td>{{ row.source_data.code }}</td>
+        <td>{{ row.source_data.name }}</td>
+        <td>{{ row.source_data.category }}</td>
+        <td>{{ row.source_data.stock }}</td>
+        <td>{{ row.source_data.minimum }}</td>
+        <td>{{ row.source_data.cost }}</td>
+        <td>{{ row.source_data.price }}</td>
+        <td class="{% if row.is_valid %}text-success{% else %}text-error{% endif %}">
+          {% if row.is_valid %}Válida{% else %}Inválida{% endif %}
+        </td>
+        <td>
+          {% if row.errors and row.errors.errors %}
+            {% for err in row.errors.errors %}<span class="error-chip">{{ err }}</span><br>{% endfor %}
+          {% else %}
+            —
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="form-actions mt-1">
+    {% if all_valid and rows %}
+      <form method="post" action="{{ url_for('main.import_confirm', batch_id=batch_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-primary" type="submit" onclick="return confirm('¿Confirmar aplicar este lote? Se crearán o actualizarán los productos.')">Confirmar importación</button>
+        <a class="btn btn-secondary" href="{{ url_for('main.imports') }}">Descartar y subir otro archivo</a>
+      </form>
+    {% else %}
+      <p class="muted">No se puede confirmar: corrige los errores marcados antes de continuar.</p>
+      <a class="btn btn-secondary" href="{{ url_for('main.imports') }}">Subir otro archivo</a>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/api.js') }}"></script>
+<script nonce="{{ csp_nonce() }}">
+document.getElementById("import-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const btn = document.getElementById("import-btn");
+  const formData = new FormData(event.target);
+  if (btn) { btn.disabled = true; btn.textContent = "Procesando…"; }
+  try {
+    const response = await fetch("/api/importaciones/preview", {
+      method: "POST",
+      body: formData,
+      headers: { "X-CSRFToken": document.querySelector('meta[name="csrf-token"]')?.content || "" }
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || "No se pudo previsualizar el archivo.");
+    }
+    const batch = await response.json();
+    window.location.href = `/importaciones/${batch.id}`;
+  } catch (error) {
+    window.showToast(error.message || "No se pudo previsualizar el archivo.", "error");
+    if (btn) { btn.disabled = false; btn.textContent = "Previsualizar importación"; }
+  }
+});
+</script>
+{% endblock %}

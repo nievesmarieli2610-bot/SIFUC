@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">VENTAS · PRODUCTOS BASE</div><h1>Punto de venta</h1><p class="muted">Agrega productos y registra un pago completo o abonos. El comprobante sigue siendo un ticket.</p></div><a class="btn btn-secondary" href="{{ url_for('main.payment_follow_up') }}">Pagos y seguimiento</a></div>
+<div class="pos-layout" data-pos data-rate="{{ (rate * 1000)|int }}">
+  <section class="card pos-products">
+    <div class="card-heading"><div><h2>Seleccionar productos</h2><p>Catálogo disponible</p></div><span class="soft-label">Tasa Bs. {{ rate|money }}</span></div>
+    <label class="search-box pos-search"><span>⌕</span><input id="pos-search" type="search" placeholder="Buscar producto o escanear código…"></label>
+    <div class="pos-product-grid" id="pos-product-list">
+      {% for product in products %}<button class="pos-product" type="button" data-pos-product data-id="{{ product.code }}" data-name="{{ product.name }}" data-code="{{ product.code }}" data-barcode="{{ product.barcode }}" data-price="{{ product.price|cents }}" data-stock="{{ product.stock }}" {% if product.stock < 1 %}disabled{% endif %}>
+        <span class="pos-product-icon">{{ product.name[:1] }}</span><span class="pos-product-name">{{ product.name }}</span><small>{{ product.code }} · {{ product.stock }} disponibles</small><strong>$ {{ product.price|money }}</strong><span class="add-indicator">＋</span>
+      </button>{% endfor %}
+    </div>
+  </section>
+  <aside class="card cart-card" id="checkout-panel">
+    <div class="card-heading"><div><h2>Comprobante</h2><p>Venta · F-000185</p></div><span class="badge badge-info">Borrador</span></div>
+    <div class="invoice-customer-fields">
+      <label class="field-label">Nombre del cliente<input id="invoice-customer" type="text" maxlength="150" value="Consumidor final" required></label>
+      <label class="field-label">Teléfono<input id="invoice-customer-phone" type="tel" maxlength="50" autocomplete="tel"></label>
+      <label class="field-label">Fecha límite de pago<input id="invoice-payment-due-date" type="date"></label>
+    </div>
+    <div class="cart-title"><span>ARTÍCULO</span><span class="align-right">IMPORTE</span></div>
+    <div class="cart-items" id="cart-items"><div class="cart-empty"><span>▣</span><strong>Tu carrito está vacío</strong><small>Selecciona productos del catálogo para comenzar.</small></div></div>
+    <div class="cart-summary">
+      <div><span>Subtotal (USD)</span><strong id="cart-subtotal">$ 0,00</strong></div><div class="cart-total"><span>Total USD</span><strong id="cart-total">$ 0,00</strong></div>
+      <div class="bs-total"><span>Equivalente en bolívares</span><strong id="cart-bs-total">Bs. 0,00</strong><small>Tasa BCV del día: {{ rate|money }}</small></div>
+    </div>
+    <div class="payment-section" id="payment-settlement">
+      <div class="payment-section-heading"><div><strong>Abono inicial</strong><small>Deja saldo pendiente para registrar otros abonos después.</small></div><button class="btn btn-secondary btn-sm" type="button" data-add-payment>＋ Agregar método</button></div>
+      <div class="payment-due"><span>Total a pagar</span><strong id="payment-due-total">$ 0,00</strong></div>
+      <div id="payment-lines"></div>
+      <div class="payment-balance"><span>Saldo pendiente</span><strong id="payment-remaining">$ 0,00</strong></div>
+      <p class="payment-validation" id="payment-validation" aria-live="polite">Agrega productos para habilitar el comprobante.</p>
+    </div>
+    <script nonce="{{ csp_nonce() }}" type="application/json" id="payment-destinations">{{ payment_destinations|tojson }}</script>
+    <script nonce="{{ csp_nonce() }}" type="application/json" id="payment-methods">{{ payment_methods|tojson }}</script>
+    <div class="invoice-success" id="invoice-success" hidden aria-live="polite">
+      <strong id="invoice-success-message">Comprobante emitido correctamente.</strong>
+      <a class="btn btn-primary" id="invoice-ticket-link" href="#" target="_blank" rel="noopener">Ver comprobante</a>
+    </div>
+    <div class="cart-buttons"><button class="btn btn-secondary" type="button" data-clear-cart>Vaciar</button><button class="btn btn-primary" type="button" data-checkout disabled>Emitir comprobante de pago <span>→</span></button></div>
+    <p class="demo-footnote">La emisión se guarda de forma transaccional y actualiza el inventario.</p>
+  </aside>
+</div>
+{% endblock %}

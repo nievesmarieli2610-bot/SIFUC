@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Movimientos de equipos · {{ company.name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+<body class="report-print-page equipment-movements-print-page" data-session-active="{{ 'true' if role else 'false' }}" data-session-timeout-ms="{{ session_timeout_ms }}">
+  <div class="print-toolbar">
+    <a class="btn btn-secondary" href="{{ url_for('main.report', desde=start_date, hasta=end_date, tipo='equipos') }}">← Volver a reportes</a>
+    <button type="button" data-print>Imprimir vista previa</button>
+  </div>
+  <main class="report-document">
+    <header class="document-header">
+      <div class="document-logo"><img src="{{ url_for('static', filename='images/logo-fundaprofaces.png') }}" alt="Logo FUNDAPROFACES"></div>
+      <div><strong>{{ company.name }}</strong><span>FUNDAPROFACES · FACES - UC</span><span>{{ company.address }} · {{ company.phone }}</span></div>
+      <div class="document-meta"><strong>MOVIMIENTOS DE EQUIPOS</strong><span>Período: {{ start_date }} — {{ end_date }}</span></div>
+    </header>
+    <h1>Movimientos de equipos prestables</h1>
+    <p>Salidas por préstamo: {{ report.summary.exits }} · Entradas por devolución: {{ report.summary.entries }} · Total: {{ report.summary.total }}</p>
+    <div class="equipment-movements-table-wrap">
+      <table class="document-table">
+        <colgroup><col style="width: 11%"><col style="width: 10%"><col style="width: 8%"><col style="width: 8%"><col style="width: 12%"><col style="width: 12%"><col style="width: 9%"><col style="width: 9%"><col style="width: 10%"><col style="width: 11%"></colgroup>
+        <thead><tr><th>Fecha y hora</th><th>Movimiento</th><th>Préstamo</th><th>Código</th><th>Equipo</th><th>Receptor</th><th>Identificación</th><th>Contacto</th><th>Entregó</th><th>Condición</th></tr></thead>
+        <tbody>
+          {% for item in report.movements %}
+          <tr><td>{{ item.date }}</td><td>{{ item.type }}</td><td>{{ item.loan_number }}</td><td>{{ item.equipment_code }}</td><td>{{ item.equipment_name }}</td><td>{{ item.recipient_name }}</td><td>{{ item.recipient_identity }}</td><td>{{ item.recipient_contact }}</td><td>{{ item.delivered_by }}</td><td>{{ item.condition or '—' }}</td></tr>
+          {% else %}
+          <tr><td colspan="10">No hay entradas ni salidas de equipos en las fechas seleccionadas.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <footer class="document-footer">{{ company.name }}</footer>
+  </main>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/print.js') }}"></script>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/session.js') }}"></script>
+</body>
+</html>

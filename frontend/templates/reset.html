@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>Nueva contraseña · Fundaprofaces</title>
+  <script nonce="{{ csp_nonce() }}">document.documentElement.dataset.theme = localStorage.getItem("fundaprofaces-theme") === "dark" ? "dark" : "light";</script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+<body class="login-page">
+  <button class="theme-toggle login-theme-toggle" type="button" data-theme-toggle aria-label="Cambiar a modo oscuro" aria-pressed="false" title="Cambiar a modo oscuro"><span aria-hidden="true">☾</span></button>
+  <main class="login-card">
+    <a class="brand brand-login" href="{{ url_for('auth.login') }}"><span class="brand-logo"><img src="{{ url_for('static', filename='images/logo-fundaprofaces.png') }}" alt=""></span><span>FUNDAPROFACES<small>Gestión · Inventario · Caja</small></span></a>
+    <div class="eyebrow">RESTABLECER CONTRASEÑA</div>
+    <h1>Nueva contraseña</h1>
+    <p class="muted">Ingresa una nueva contraseña (mínimo 8 caracteres).</p>
+    {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="readonly-banner" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</div>{% endfor %}{% endwith %}
+    <form method="post" class="login-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="token" value="{{ token }}">
+      <label class="field-label">Nueva contraseña<input type="password" name="password" required autocomplete="new-password"></label>
+      <label class="field-label">Confirmar contraseña<input type="password" name="confirmation" required autocomplete="new-password"></label>
+      <button class="btn btn-primary" type="submit">Restablecer contraseña</button>
+    </form>
+    <p class="muted mt-1 text-center">
+      <a href="{{ url_for('auth.login') }}">Volver al inicio de sesión</a>
+    </p>
+  </main>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/theme.js') }}"></script>
+</body>
+</html>

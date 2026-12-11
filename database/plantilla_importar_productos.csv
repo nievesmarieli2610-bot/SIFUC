@@ -1,0 +1,11 @@
+code,name,stock,minimum,cost,price,category,unit,tax_type,tax_percent,barcode,base_unit_name
+PROD-001,Aceite de oliva 500ml,10,2,4.50,8.90,Despensa,unidad,exento,0,7501234567890,unidad
+PROD-002,Arroz blanco 1kg,25,5,1.20,2.50,Despensa,unidad,iva,16,7501234567891,bolsa
+PROD-003,Café molido 250g,15,3,3.00,6.50,Despensa,unidad,exento,0,7501234567892,paquete
+PROD-004,Azúcar refinada 1kg,30,5,0.90,1.80,Despensa,unidad,iva,16,7501234567893,bolsa
+PROD-005,Sal de mesa 500g,40,10,0.50,1.20,Despensa,unidad,exento,0,7501234567894,caja
+PROD-006,Fideos espagueti 500g,20,4,1.10,2.20,Despensa,unidad,exento,0,7501234567895,paquete
+PROD-007,Jugo de naranja 1L,12,3,2.00,4.50,Bebidas,unidad,iva,16,7501234567896,botella
+PROD-008,Galletas choco 200g,18,5,1.50,3.20,Desayuno,unidad,exento,0,7501234567897,paquete
+PROD-009,Leche entera 1L,35,8,1.30,2.90,Lácteos,unidad,exento,0,7501234567898,litro
+PROD-010,Papel higiénico 4 rolos,22,6,2.50,5.00,Limpieza,unidad,iva,16,7501234567899,paquete

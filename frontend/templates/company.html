@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">CONFIGURACIÓN · ORGANIZACIÓN</div><h1>Datos de la empresa</h1><p class="muted">Información institucional utilizada en comprobantes y reportes.</p></div><button class="btn btn-secondary" type="button" data-open-dialog="company-dialog">✎ Editar información</button></div>
+<section class="company-card card"><div class="company-logo">F</div><div class="company-details"><span class="eyebrow">INFORMACIÓN INSTITUCIONAL</span><h2 data-company-field="name">{{ company.name }}</h2><p class="muted">FUNDAPROFACES · FACES - UC</p><div class="company-fields"><div><small>DIRECCIÓN</small><strong data-company-field="address">{{ company.address }}</strong></div><div><small>TELÉFONO</small><strong data-company-field="phone">{{ company.phone }}</strong></div><div><small>CORREO</small><strong data-company-field="email">{{ company.email }}</strong></div><div><small>MENSAJE DEL TICKET</small><strong data-company-field="ticket_message">{{ company.ticket_message }}</strong></div><div><small>TASA VIGENTE DE REFERENCIA</small><strong>{% if rate %}Bs. {{ rate|money }} por USD{% else %}Sin tasa registrada{% endif %}</strong></div></div></div></section>
+<dialog class="modal" id="company-dialog">
+  <form method="dialog" class="modal-content" id="company-form">
+    <div class="modal-heading"><div><span class="modal-icon">▣</span><span><h2>Editar datos institucionales</h2><p>Los cambios aparecerán en los nuevos comprobantes y reportes.</p></span></div><button class="icon-button" type="button" data-dialog-close aria-label="Cerrar">×</button></div>
+    <div class="form-grid">
+      <label>Nombre institucional<input name="name" required value="{{ company.name }}"></label>
+      <label>Teléfono<input name="phone" value="{{ company.phone }}"></label>
+      <label>Correo<input name="email" type="email" value="{{ company.email }}"></label>
+      <label class="full-field">Dirección<input name="address" value="{{ company.address }}"></label>
+      <label class="full-field">Mensaje del ticket<input name="ticket_message" value="{{ company.ticket_message }}"></label>
+      <label>Banco de Pago Móvil<input name="payment_bank" maxlength="100" pattern="[A-Za-zÁÉÍÓÚÜÑáéíóúüñ ]{1,100}" value="{{ company.payment_mobile.bank }}" autocomplete="organization"></label>
+      <label>Código bancario (opcional)<input name="payment_bank_code" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" value="{{ company.payment_mobile.bank_code }}" autocomplete="off"></label>
+      <label>Celular de Pago Móvil<input name="payment_phone" type="tel" inputmode="tel" maxlength="18" value="{{ company.payment_mobile.phone }}" placeholder="0412 123 4567" autocomplete="tel"></label>
+      <label>RIF o cédula de Pago Móvil<input name="payment_identity" maxlength="16" pattern="[VEJGvejg][ -]?[0-9 -]{6,12}" value="{{ company.payment_mobile.identity }}" placeholder="V-12345678" autocomplete="off"></label>
+      <p class="form-help full-field">El celular acepta prefijos 0412, 0414, 0416, 0424 o 0426. Se normalizan espacios y guiones al guardar. Para quitar los datos, deja vacíos los cuatro campos.</p>
+    </div>
+    <div class="modal-actions"><button class="btn btn-secondary" type="button" data-dialog-cancel>Cancelar</button><button class="btn btn-primary" value="save">Guardar información</button></div>
+  </form>
+</dialog>
+{% endblock %}

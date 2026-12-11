@@ -1,0 +1,8 @@
+# Local browser access for testing only. Never use this override in production.
+services:
+  app:
+    environment:
+      COOKIE_SECURE: "false"
+      ALLOW_INSECURE_HTTP: "true"
+    ports: !override
+      - "127.0.0.1:5000:5000"

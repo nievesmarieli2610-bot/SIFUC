@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">VENTAS · ABONOS</div><h1>Pagos y seguimiento</h1><p class="muted">Valida Pago Móvil, registra llamadas y consulta saldos. Los totales consideran únicamente pagos validados.</p></div>{% if is_admin %}<a class="btn btn-secondary" href="{{ url_for('main.pos') }}">＋ Nueva venta</a>{% endif %}</div>
+
+<section class="card loan-card">
+  <div class="card-heading"><div><h2>Pagos Móviles por validar</h2><p><span class="pending-count">{{ follow_up.payments|length }}</span> pagos pendientes de revisión</p></div></div>
+  <div class="table-wrap"><table><thead><tr><th>FECHA / FACTURA</th><th>CLIENTE</th><th>TELÉFONO</th><th>MONTO</th><th>REFERENCIA</th><th>REVISIÓN</th></tr></thead><tbody id="follow-up-payments">
+    {% for payment in follow_up.payments %}<tr>
+      <td>{{ payment.paid_at.strftime('%Y-%m-%d %H:%M') }}<br><span class="table-sub">{{ payment.invoice_number }}</span></td>
+      <td>{{ payment.customer }}</td><td>{{ payment.phone or '—' }}</td>
+      <td>{{ payment.amount }} {{ payment.currency }}<br><span class="table-sub">USD {{ payment.equivalent_usd }}</span></td>
+      <td>{{ payment.reference }}</td>
+      <td>{% if is_admin %}<div class="loan-actions"><button class="btn btn-primary btn-sm" type="button" data-validate-payment="{{ payment.id }}" data-accepted="true">Validar</button><button class="btn btn-secondary btn-sm" type="button" data-validate-payment="{{ payment.id }}" data-accepted="false">Rechazar</button></div>{% else %}Por revisar{% endif %}</td>
+    </tr>{% else %}<tr><td colspan="6">No hay pagos pendientes de validación.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<section class="card loan-card">
+  <div class="card-heading"><div><h2>Clientes pendientes de llamada</h2><p>Se agrega a la cola al validar un pago móvil.</p></div></div>
+  <div class="table-wrap"><table><thead><tr><th>COMPROBANTE</th><th>CLIENTE</th><th>TELÉFONO</th><th>ABONADO VALIDADO</th><th>SALDO</th><th>SEGUIMIENTO</th></tr></thead><tbody id="follow-up-calls">
+    {% for invoice in follow_up.calls %}<tr><td>{{ invoice.number }}</td><td>{{ invoice.customer }}</td><td>{{ invoice.phone or '—' }}</td><td>USD {{ invoice.paid_total }}</td><td>USD {{ invoice.balance }}</td><td>{% if is_admin %}<button class="btn btn-primary btn-sm" type="button" data-mark-called="{{ invoice.number }}">Registrar llamada</button>{% else %}Pendiente{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6">No hay clientes pendientes de llamada.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<section class="card loan-card">
+  <div class="card-heading"><div><h2>Saldos de comprobantes y nuevos abonos</h2><p>Los nuevos pagos usan la tasa de referencia del comprobante y conservan su propio registro/fecha.</p></div></div>
+  <div class="table-wrap"><table><thead><tr><th>COMPROBANTE / CLIENTE</th><th>TELÉFONO</th><th>TOTAL</th><th>ABONADO</th><th>SALDO</th><th>FECHA LÍMITE</th><th>REGISTRAR ABONO</th></tr></thead><tbody id="open-invoices">
+    {% for invoice in follow_up.open_invoices %}<tr>
+      <td>{{ invoice.number }}<br><span class="table-sub">{{ invoice.customer }}</span></td><td>{{ invoice.phone or '—' }}</td>
+      <td>USD {{ invoice.total }}</td><td>USD {{ invoice.paid_total }}</td><td>USD {{ invoice.balance }}</td><td>{{ invoice.payment_due_date or '—' }}</td>
+      <td>{% if is_admin %}<form class="follow-up-payment-form" data-add-payment="{{ invoice.number }}">
+        <select name="method" aria-label="Método de pago">
+          {% for method in ['Efectivo USD', 'Efectivo Bs', 'Pago Móvil', 'Transferencia', 'Punto de Venta'] %}<option value="{{ method }}">{{ method }}</option>{% endfor %}
+        </select>
+        <input name="amount" type="number" min="0.01" step="0.01" required placeholder="Monto USD">
+        <small data-amount-hint>Abono en USD</small>
+        <input name="customer" type="text" maxlength="150" value="{{ invoice.customer }}" placeholder="Nombre comprador">
+        <input name="customer_phone" type="tel" maxlength="50" value="{{ invoice.phone }}" placeholder="Teléfono comprador">
+        <input name="reference" maxlength="80" placeholder="Referencia (Pago Móvil)">
+        <button class="btn btn-primary btn-sm" type="submit">Guardar abono</button>
+      </form>{% else %}Saldo pendiente{% endif %}</td>
+    </tr>{% else %}<tr><td colspan="7">No hay comprobantes con saldo pendiente.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+<script nonce="{{ csp_nonce() }}" data-is-admin="{{ 'true' if is_admin else 'false' }}" src="{{ url_for('static', filename='js/payment_follow_up.js') }}"></script>
+{% endblock %}

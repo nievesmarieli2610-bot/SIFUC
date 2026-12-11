@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>Constancia {{ loan.number }} · {{ company.name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+<body class="loan-certificate-page">
+  <div class="print-toolbar certificate-toolbar">
+    <a href="{{ url_for('main.equipment_loans') }}">← Volver a préstamos</a>
+    <span>Constancia de entrega · {{ loan.number }}</span>
+    <button type="button" data-print>Imprimir en Carta / A4</button>
+  </div>
+  <main class="loan-document">
+    <header class="loan-document-header">
+      <img src="{{ url_for('static', filename='images/logo-fundaprofaces.png') }}" alt="">
+      <div><strong>{{ company.name }}</strong><span>FUNDAPROFACES · FACES - UC</span><span>{{ company.address }} · {{ company.phone }}</span></div>
+      <div class="loan-document-number"><small>CONSTANCIA DE ENTREGA</small><strong>{{ loan.number }}</strong><span>Fecha: {{ loan.loaned_at }}</span></div>
+    </header>
+    <h1>CONSTANCIA DE PRÉSTAMO DE EQUIPO</h1>
+    <p class="loan-formal-text">Por medio de la presente se deja constancia de la entrega temporal del equipo descrito a continuación. La persona receptora declara recibirlo en las condiciones indicadas, se compromete a darle un uso adecuado y a devolverlo en la fecha acordada. El equipo continúa siendo propiedad de la institución.</p>
+    <section class="loan-document-section">
+      <h2>PERSONAS RESPONSABLES</h2>
+      <div class="loan-document-grid">
+        <div><small>QUIEN ENTREGA</small><strong>{{ loan.delivered_by }}</strong></div>
+        <div><small>QUIEN RECIBE</small><strong>{{ loan.recipient_name }}</strong></div>
+        <div><small>CÉDULA / IDENTIFICACIÓN</small><strong>{{ loan.recipient_identity }}</strong></div>
+        <div><small>TELÉFONO / DEPARTAMENTO</small><strong>{{ loan.recipient_contact }}</strong></div>
+      </div>
+    </section>
+    <section class="loan-document-section">
+      <h2>DETALLE DEL EQUIPO ENTREGADO</h2>
+      <table class="loan-document-table"><thead><tr><th>CÓDIGO</th><th>EQUIPO</th><th>INFORMACIÓN TÉCNICA</th><th>CONDICIÓN AL ENTREGAR</th></tr></thead>
+        <tbody><tr><td>{{ loan.equipment_code }}</td><td>{{ loan.equipment_name }}</td><td>{{ loan.equipment_details or '—' }}</td><td>{{ loan.condition_at_delivery or '—' }}</td></tr></tbody>
+      </table>
+    </section>
+    <section class="loan-document-section">
+      <h2>CONDICIONES DE LA ENTREGA</h2>
+      <div class="loan-document-grid">
+        <div><small>FECHA DEL PRÉSTAMO</small><strong>{{ loan.loaned_at }}</strong></div>
+        <div><small>FECHA PREVISTA DE DEVOLUCIÓN</small><strong>{{ loan.expected_return_date or 'No especificada' }}</strong></div>
+        <div><small>LUGAR / DEPARTAMENTO</small><strong>{{ loan.delivery_location or '—' }}</strong></div>
+        <div><small>ESTADO</small><strong>{{ loan.status }}</strong></div>
+      </div>
+      {% if loan.observations %}<p><strong>Observaciones:</strong> {{ loan.observations }}</p>{% endif %}
+    </section>
+    {% if loan.status == 'DEVUELTO' %}
+    <section class="loan-document-section">
+      <h2>REGISTRO DE DEVOLUCIÓN</h2>
+      <div class="loan-document-grid"><div><small>FECHA DE DEVOLUCIÓN</small><strong>{{ loan.returned_at }}</strong></div><div><small>CONDICIÓN AL DEVOLVER</small><strong>{{ loan.condition_at_return or '—' }}</strong></div></div>
+    </section>
+    {% endif %}
+    <div class="loan-signature-grid">
+      <section class="loan-signature">
+        <div class="signature-space"></div>
+        <strong>{{ loan.delivered_by }}</strong><span>Firma presencial de quien entrega</span>
+      </section>
+      <section class="loan-signature">
+        <div class="signature-space"></div>
+        <strong>{{ loan.recipient_name }}</strong><span>Firma presencial de quien recibe</span><small>{{ loan.recipient_identity }}</small>
+      </section>
+    </div>
+    <footer class="loan-document-footer">Documento de préstamo independiente del comprobante de venta · {{ loan.number }}</footer>
+  </main>
+  <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/print.js') }}"></script>
+</body>
+</html>
