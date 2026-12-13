@@ -16,6 +16,7 @@ from app.models import (
     db,
 )
 from app.services.catalog import list_inventory_movements
+from app.services.bcv_service import effective_rate_for_day, require_report_rates_available
 from app.services.common import money
 from app.services.common import business_midnight_utc, business_today
 from app.services.purchases import list_purchases
@@ -49,12 +50,7 @@ def inventory_snapshot(as_of):
         .where(InventoryMovement.occurred_at < end)
         .order_by(InventoryMovement.occurred_at, InventoryMovement.id)
     ).all()
-    rate = db.session.scalar(
-        db.select(ExchangeRate)
-        .where(ExchangeRate.date == as_of, ExchangeRate.status == "active")
-        .order_by(ExchangeRate.created_at.desc(), ExchangeRate.id.desc())
-        .limit(1)
-    )
+    rate = effective_rate_for_day(as_of)
     by_code = {product.code: [] for product in products}
     for movement in movements:
         if movement.product_code in by_code:
@@ -92,12 +88,12 @@ def inventory_snapshot(as_of):
             "minimum": product.minimum,
             "cost": average_cost,
             "cost_total": cost_total,
-            "cost_total_bs": money(cost_total * rate.usd_to_ves) if rate else None,
+            "cost_total_bs": money(cost_total * rate) if rate else None,
             "price": product.price,
             "sale_total": sale_total,
-            "sale_total_bs": money(sale_total * rate.usd_to_ves) if rate else None,
+            "sale_total_bs": money(sale_total * rate) if rate else None,
         })
-    return {"date": as_of.isoformat(), "rate": rate.usd_to_ves if rate else None, "products": rows}
+    return {"date": as_of.isoformat(), "rate": rate, "products": rows}
 
 
 def _expense_rows(start, end):
@@ -265,6 +261,7 @@ def dashboard_data():
 
 def build_report(start, end):
     start_day, end_day = parse_date_range(start, end)
+    require_report_rates_available(start_day, end_day)
     after_end = _dt(end_day + timedelta(days=1))
     report_invoices = list_invoices(_dt(start_day), after_end, include_voided=True)
     payment_rows = db.session.execute(

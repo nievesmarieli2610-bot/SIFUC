@@ -47,7 +47,8 @@ class Product(db.Model):
     __table_args__ = (
         CheckConstraint("stock >= 0", name="ck_product_stock_nonnegative"),
         CheckConstraint("stock_min >= 0", name="ck_product_min_nonnegative"),
-        CheckConstraint("stock_base_units IS NULL OR stock_base_units >= 0", name="ck_product_stock_base_nonnegative"),
+        CheckConstraint("stock_base_units >= 0", name="ck_product_stock_base_nonnegative"),
+        CheckConstraint("stock = stock_base_units", name="ck_product_stock_base_sync"),
         CheckConstraint("minimum_base_units >= 1", name="ck_product_minimum_base_positive"),
         Index("ix_product_name_active", "nombre", "activo"),
     )
@@ -60,9 +61,9 @@ class Product(db.Model):
     stock = db.Column(db.Numeric(14, 4), nullable=False, default=Decimal("0"))
     minimum = db.Column("stock_min", db.Numeric(14, 4), nullable=False, default=Decimal("0"))
     base_unit_name = db.Column(db.String(30), nullable=False, default="unidad", server_default="unidad")
-    stock_base_units = db.Column(db.Integer, nullable=True, default=0)
+    stock_base_units = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     minimum_base_units = db.Column(db.Integer, nullable=False, default=1, server_default="1")
-    cost = db.Column("costo", db.Numeric(12, 2), nullable=False, default=Decimal("0"))
+    cost = db.Column("costo", db.Numeric(14, 4), nullable=False, default=Decimal("0"))
     price = db.Column("precio", db.Numeric(12, 2), nullable=False)
     active = db.Column("activo", db.Boolean, nullable=False, default=True, server_default=db.true())
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
@@ -142,7 +143,7 @@ class ProductPresentation(db.Model):
     product_code = db.Column(db.String(40), db.ForeignKey("productos.code", ondelete="CASCADE"), nullable=False)
     name = db.Column(db.String(80), nullable=False)
     conversion_factor = db.Column(db.Integer, nullable=False)
-    cost_usd = db.Column(db.Numeric(12, 2), nullable=False)
+    cost_usd = db.Column(db.Numeric(14, 4), nullable=False)
     pricing_mode = db.Column(db.Enum("manual", "formula"), nullable=False)
     margin_percent = db.Column(db.Numeric(5, 2))
     price_usd = db.Column(db.Numeric(12, 2))
@@ -180,7 +181,7 @@ class InventoryMovement(db.Model):
     product_code = db.Column("producto_codigo", db.String(40), db.ForeignKey("productos.code", ondelete="RESTRICT"), nullable=False)
     kind = db.Column("tipo", db.Enum("APERTURA", "COMPRA", "VENTA", "MERMA", "AJUSTE", "ANULACION", "DESGLOSE"), nullable=False)
     quantity = db.Column("cantidad", db.Numeric(14, 4), nullable=False)
-    unit_cost = db.Column("costo_unitario", db.Numeric(12, 2), nullable=False)
+    unit_cost = db.Column("costo_unitario", db.Numeric(14, 4), nullable=False)
     reference = db.Column("referencia", db.String(60), nullable=False)
     note = db.Column("motivo", db.String(300), nullable=False, default="")
     occurred_at = db.Column("ocurrido_en", db.DateTime, nullable=False, default=datetime.utcnow)
@@ -294,7 +295,7 @@ class InvoiceItem(db.Model):
     product_name = db.Column("producto_nombre", db.String(120), nullable=False)
     quantity = db.Column("cantidad", db.Numeric(14, 4), nullable=False)
     unit_price = db.Column("precio_unitario", db.Numeric(12, 2), nullable=False)
-    unit_cost = db.Column("costo_unitario", db.Numeric(12, 2), nullable=False)
+    unit_cost = db.Column("costo_unitario", db.Numeric(14, 4), nullable=False)
     line_total = db.Column("subtotal_usd", db.Numeric(12, 2), nullable=False)
     presentation_id = db.Column(BIGINT(unsigned=True))
     presentation_quantity = db.Column(db.Integer)
@@ -456,7 +457,12 @@ class EquipmentLoan(db.Model):
 
 class Purchase(db.Model):
     __tablename__ = "compras"
-    __table_args__ = (Index("ix_purchase_date", "fecha"),)
+    __table_args__ = (
+        CheckConstraint("total_usd >= 0", name="ck_purchase_total_usd_nonnegative"),
+        CheckConstraint("total_bs >= 0", name="ck_purchase_total_bs_nonnegative"),
+        CheckConstraint("tasa_usd_bs > 0", name="ck_purchase_rate_positive"),
+        Index("ix_purchase_date", "fecha"),
+    )
 
     number = db.Column("numero", db.String(30), primary_key=True)
     date = db.Column("fecha", db.DateTime, nullable=False, default=datetime.utcnow)
@@ -490,7 +496,7 @@ class PurchaseItem(db.Model):
     product_code = db.Column("producto_codigo", db.String(40), db.ForeignKey("productos.code", ondelete="RESTRICT"), nullable=False)
     product_name = db.Column("producto_nombre", db.String(120), nullable=False)
     quantity = db.Column("cantidad", db.Numeric(14, 4), nullable=False)
-    unit_cost = db.Column("costo_unitario", db.Numeric(12, 2), nullable=False)
+    unit_cost = db.Column("costo_unitario", db.Numeric(14, 4), nullable=False)
     subtotal = db.Column("subtotal_usd", db.Numeric(12, 2), nullable=False)
     presentation_id = db.Column(BIGINT(unsigned=True))
     presentation_quantity = db.Column(db.Integer)
@@ -501,7 +507,11 @@ class PurchaseItem(db.Model):
 
 class Expense(db.Model):
     __tablename__ = "egresos"
-    __table_args__ = (Index("ix_expense_date", "fecha"),)
+    __table_args__ = (
+        CheckConstraint("monto_usd > 0", name="ck_expense_amount_positive"),
+        CheckConstraint("tasa_usd_bs > 0", name="ck_expense_rate_positive"),
+        Index("ix_expense_date", "fecha"),
+    )
 
     id = db.Column(BIGINT(unsigned=True), primary_key=True)
     date = db.Column("fecha", db.DateTime, nullable=False, default=datetime.utcnow)
@@ -615,7 +625,6 @@ class PasswordResetToken(db.Model):
     __tablename__ = "password_reset_tokens"
     __table_args__ = (
         Index("ix_password_reset_user", "user_id"),
-        Index("ix_password_reset_hash", "token_hash"),
     )
 
     id = db.Column(BIGINT(unsigned=True), primary_key=True)

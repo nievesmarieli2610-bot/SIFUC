@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from app.models import EquipmentLoan, LoanableEquipment, User, db
 from app.services.audit import record_event
 from app.services.accounting import parse_date_range
+from app.services.bcv_service import require_report_rates_available
 from app.services.common import business_midnight_utc, utc_now
 from app.services.sales import next_document
 
@@ -71,6 +72,7 @@ def list_loans():
 
 def list_equipment_movements(start, end):
     start_day, end_day = parse_date_range(start, end)
+    require_report_rates_available(start_day, end_day)
     start_at = business_midnight_utc(start_day)
     end_at = business_midnight_utc(end_day + timedelta(days=1))
     loans = db.session.scalars(

@@ -53,9 +53,9 @@ CREATE TABLE IF NOT EXISTS productos (
   stock NUMERIC(14,4) NOT NULL DEFAULT 0,
   stock_min NUMERIC(14,4) NOT NULL DEFAULT 0,
   base_unit_name VARCHAR(30) NOT NULL DEFAULT 'unidad',
-  stock_base_units INT NULL DEFAULT NULL,
+  stock_base_units INT NOT NULL DEFAULT 0,
   minimum_base_units INT NOT NULL DEFAULT 1,
-  costo DECIMAL(12,2) NOT NULL DEFAULT 0,
+  costo DECIMAL(14,4) NOT NULL DEFAULT 0,
   precio NUMERIC(12,2) NOT NULL,
   impuesto_tipo ENUM('exento', 'iva') NOT NULL DEFAULT 'exento',
   impuesto_porcentaje NUMERIC(5,2) NOT NULL DEFAULT 0,
@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS productos (
   KEY ix_product_name_active (nombre, activo),
   CONSTRAINT ck_product_stock_nonnegative CHECK (stock >= 0),
   CONSTRAINT ck_product_min_nonnegative CHECK (stock_min >= 0),
-  CONSTRAINT ck_product_stock_base_nonnegative CHECK (stock_base_units IS NULL OR stock_base_units >= 0),
+  CONSTRAINT ck_product_stock_base_nonnegative CHECK (stock_base_units >= 0),
+  CONSTRAINT ck_product_stock_base_sync CHECK (stock = stock_base_units),
   CONSTRAINT ck_product_minimum_base_positive CHECK (minimum_base_units >= 1)
 ) ENGINE=InnoDB;
 
@@ -101,7 +102,7 @@ CREATE TABLE IF NOT EXISTS product_presentations (
   product_code VARCHAR(40) NOT NULL,
   name VARCHAR(80) NOT NULL,
   conversion_factor INT NOT NULL,
-  cost_usd DECIMAL(12,2) NOT NULL,
+  cost_usd DECIMAL(14,4) NOT NULL,
   pricing_mode ENUM('manual', 'formula') NOT NULL,
   margin_percent DECIMAL(5,2) NULL,
   price_usd DECIMAL(12,2) NULL,
@@ -204,7 +205,7 @@ CREATE TABLE IF NOT EXISTS factura_items (
   producto_nombre VARCHAR(120) NOT NULL,
   cantidad NUMERIC(14,4) NOT NULL,
   precio_unitario NUMERIC(12,2) NOT NULL,
-  costo_unitario DECIMAL(12,2) NOT NULL,
+  costo_unitario DECIMAL(14,4) NOT NULL,
   subtotal_usd NUMERIC(12,2) NOT NULL,
   impuesto_tipo ENUM('exento', 'iva') NOT NULL DEFAULT 'exento',
   impuesto_porcentaje NUMERIC(5,2) NOT NULL DEFAULT 0,
@@ -341,7 +342,10 @@ CREATE TABLE IF NOT EXISTS compras (
   created_by BIGINT UNSIGNED NULL,
   PRIMARY KEY (numero),
   KEY ix_purchase_date (fecha),
-  CONSTRAINT fk_purchase_creator FOREIGN KEY (created_by) REFERENCES usuarios(id) ON DELETE SET NULL
+  CONSTRAINT fk_purchase_creator FOREIGN KEY (created_by) REFERENCES usuarios(id) ON DELETE SET NULL,
+  CONSTRAINT ck_purchase_total_usd_nonnegative CHECK (total_usd >= 0),
+  CONSTRAINT ck_purchase_total_bs_nonnegative CHECK (total_bs >= 0),
+  CONSTRAINT ck_purchase_rate_positive CHECK (tasa_usd_bs > 0)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS compra_items (
@@ -350,7 +354,7 @@ CREATE TABLE IF NOT EXISTS compra_items (
   producto_codigo VARCHAR(40) NOT NULL,
   producto_nombre VARCHAR(120) NOT NULL,
   cantidad NUMERIC(14,4) NOT NULL,
-  costo_unitario DECIMAL(12,2) NOT NULL,
+  costo_unitario DECIMAL(14,4) NOT NULL,
   subtotal_usd NUMERIC(12,2) NOT NULL,
   presentation_id BIGINT UNSIGNED NULL,
   presentation_quantity INT NULL,
@@ -377,7 +381,9 @@ CREATE TABLE IF NOT EXISTS egresos (
   created_by BIGINT UNSIGNED NULL,
   PRIMARY KEY (id),
   KEY ix_expense_date (fecha),
-  CONSTRAINT fk_expense_creator FOREIGN KEY (created_by) REFERENCES usuarios(id) ON DELETE SET NULL
+  CONSTRAINT fk_expense_creator FOREIGN KEY (created_by) REFERENCES usuarios(id) ON DELETE SET NULL,
+  CONSTRAINT ck_expense_amount_positive CHECK (monto_usd > 0),
+  CONSTRAINT ck_expense_rate_positive CHECK (tasa_usd_bs > 0)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS movimientos_inventario (
@@ -385,7 +391,7 @@ CREATE TABLE IF NOT EXISTS movimientos_inventario (
   producto_codigo VARCHAR(40) NOT NULL,
   tipo ENUM('APERTURA', 'COMPRA', 'VENTA', 'MERMA', 'AJUSTE', 'ANULACION', 'DESGLOSE') NOT NULL,
   cantidad NUMERIC(14,4) NOT NULL,
-  costo_unitario DECIMAL(12,2) NOT NULL,
+  costo_unitario DECIMAL(14,4) NOT NULL,
   referencia VARCHAR(60) NOT NULL,
   motivo VARCHAR(300) NOT NULL DEFAULT '',
   ocurrido_en DATETIME NOT NULL,
@@ -536,7 +542,6 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
   PRIMARY KEY (id),
   UNIQUE KEY uq_reset_token_hash (token_hash),
   KEY ix_password_reset_user (user_id),
-  KEY ix_password_reset_hash (token_hash),
   CONSTRAINT fk_reset_user FOREIGN KEY (user_id) REFERENCES usuarios(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -555,6 +560,16 @@ CREATE TRIGGER IF NOT EXISTS auditoria_no_delete
 BEFORE DELETE ON auditoria FOR EACH ROW
 BEGIN
   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'La bitácora de auditoría es append-only';
+END//
+CREATE TRIGGER IF NOT EXISTS inventory_movement_no_update
+BEFORE UPDATE ON movimientos_inventario FOR EACH ROW
+BEGIN
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'El Kardex es inmutable; registra un movimiento compensatorio';
+END//
+CREATE TRIGGER IF NOT EXISTS inventory_movement_no_delete
+BEFORE DELETE ON movimientos_inventario FOR EACH ROW
+BEGIN
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'El Kardex es inmutable; no se pueden eliminar movimientos';
 END//
 CREATE TRIGGER IF NOT EXISTS cierre_confirmado_no_update
 BEFORE UPDATE ON cierres_caja FOR EACH ROW

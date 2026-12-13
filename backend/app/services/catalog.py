@@ -4,8 +4,14 @@ from sqlalchemy import or_
 
 from app.models import InventoryMovement, Product, db
 from app.services.audit import record_event
-from app.services.common import decimal_value, quantity, utc_now
-from app.services.validators import decimal_12_2, normalize_barcode, strict_integer, validate_name
+from app.services.common import (
+    decimal_value,
+    product_stock_base_units,
+    quantity,
+    set_product_stock_base_units,
+    utc_now,
+)
+from app.services.validators import decimal_12_2, decimal_14_4, normalize_barcode, strict_integer, validate_name
 
 
 def product_data(product):
@@ -48,7 +54,7 @@ def save_product(payload, actor_id, *, code=None):
     category = validate_name(payload.get("category") or "General", "Categoría", max_length=60)
     unit = validate_name(payload.get("unit") or "unidad", "Unidad", max_length=20)
     barcode = normalize_barcode(payload.get("barcode"), max_length=60)
-    cost = decimal_12_2(payload.get("cost", "0"), "Costo", minimum=Decimal("0"))
+    cost = decimal_14_4(payload.get("cost", "0"), "Costo", minimum=Decimal("0"))
     price = decimal_12_2(payload.get("price", "0"), "Precio", minimum=Decimal("0"))
     minimum = strict_integer(payload.get("minimum", 0), "Stock mínimo", minimum=0)
     desired_stock = strict_integer(payload.get("stock", 0), "Existencia", minimum=0)
@@ -92,13 +98,12 @@ def save_product(payload, actor_id, *, code=None):
             if old_price != price:
                 record_event("productos", "precio_cambiado", f"{product.code}: {old_price} -> {price}", actor=actor_id)
 
-        difference = desired_stock - product.stock
+        previous_base = product_stock_base_units(product)
+        difference = desired_stock - previous_base
         if difference:
             if not reason:
                 raise ValueError("Indica el motivo del ajuste de existencia.")
-            previous_base = int(product.stock_base_units) if product.stock_base_units is not None else int(product.stock)
-            product.stock = Decimal(desired_stock)
-            product.stock_base_units = desired_stock
+            set_product_stock_base_units(product, desired_stock)
             db.session.add(InventoryMovement(
                 product_code=product.code,
                 kind="APERTURA" if is_new else "AJUSTE",
@@ -147,11 +152,11 @@ def adjust_stock(payload, actor_id):
         ).scalar_one_or_none()
         if product is None:
             raise LookupError("El producto no está disponible.")
-        new_stock = product.stock + Decimal(signed_amount)
+        previous_base = product_stock_base_units(product)
+        new_stock = previous_base + signed_amount
         if new_stock < 0:
             raise ValueError(f"Existencia insuficiente: hay {product.stock} {product.unit}.")
-        product.stock = new_stock
-        product.stock_base_units = int(new_stock)
+        set_product_stock_base_units(product, new_stock)
         movement = InventoryMovement(
             product_code=code,
             kind=kind,

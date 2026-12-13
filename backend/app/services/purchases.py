@@ -11,10 +11,17 @@ from app.models import (
     db,
 )
 from app.services.audit import record_event
-from app.services.common import CENT, FOUR_PLACES, money, quantity, utc_now
+from app.services.common import (
+    FOUR_PLACES,
+    money,
+    product_stock_base_units,
+    quantity,
+    set_product_stock_base_units,
+    utc_now,
+)
 from app.services.sales import next_document
 from app.services.bcv_service import current_rate
-from app.services.validators import decimal_12_2, strict_integer
+from app.services.validators import decimal_14_4, strict_integer
 
 
 def create_purchase(payload, actor_id):
@@ -38,7 +45,7 @@ def create_purchase(payload, actor_id):
         if not code:
             raise ValueError("Selecciona todos los productos de la compra.")
         presentation_quantity = strict_integer(raw.get("quantity"), "Cantidad", minimum=1)
-        unit_cost = decimal_12_2(raw.get("unit_cost"), "Costo unitario", minimum=Decimal("0"))
+        unit_cost = decimal_14_4(raw.get("unit_cost"), "Costo unitario", minimum=Decimal("0"))
         presentation_id = raw.get("presentation_id")
         if presentation_id is not None:
             presentation_id = strict_integer(presentation_id, "Presentación", minimum=1)
@@ -96,17 +103,15 @@ def create_purchase(payload, actor_id):
         item_count = Decimal("0")
         for code, item in items_by_code.items():
             product = products[code]
-            old_stock = product.stock
+            old_stock = Decimal(product_stock_base_units(product))
             new_stock = old_stock + item["quantity"]
             if new_stock <= 0:
                 raise ValueError("La existencia resultante debe ser mayor que cero.")
             new_cost = (
                 (old_stock * product.cost + item["quantity"] * item["unit_cost"]) / new_stock
-            ).quantize(CENT, rounding=ROUND_HALF_UP)
+            ).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
             line_total = money(item["quantity"] * item["unit_cost"])
-            product.stock = new_stock
-            previous_base = int(product.stock_base_units) if product.stock_base_units is not None else int(old_stock)
-            product.stock_base_units = previous_base + item["quantity"]
+            set_product_stock_base_units(product, int(new_stock))
             product.cost = new_cost
             db.session.add(PurchaseItem(
                 purchase_number=purchase_number,

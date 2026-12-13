@@ -162,14 +162,20 @@ servicios:
 
 ```bash
 docker volume create fundaprofaces-v3-mysql-data
-docker compose --env-file .env -f backend/docker-compose.yml up --build -d
-docker compose --env-file .env -f backend/docker-compose.yml ps
-docker compose --env-file .env -f backend/docker-compose.yml exec app python migrate.py
+docker compose --env-file .env -f backend/docker-compose.yml up -d db
+docker compose --env-file .env -f backend/docker-compose.yml exec db mysql -uroot -p
+# Crea aquí los usuarios DML y DDL indicados en "Privilegios de base de datos".
+docker compose --env-file .env -f backend/docker-compose.yml run --build --rm migrate
+docker compose --env-file .env -f backend/docker-compose.yml up --build -d app
 docker compose --env-file .env -f backend/docker-compose.yml exec app python seed.py
+docker compose --env-file .env -f backend/docker-compose.yml ps
 ```
 
 La base de datos carga `database/schema.sql` al inicializar un volumen nuevo.
-`migrate.py` aplica las migraciones a bases existentes y `seed.py` crea
+Antes de ejecutar migraciones o iniciar la aplicación, crea los usuarios de
+MySQL descritos en **Privilegios de base de datos**. `migrate` usa el usuario
+DDL temporal; `app` y `seed.py` usan el usuario DML. `migrate.py` aplica las
+migraciones a bases existentes y `seed.py` crea
 únicamente las cuentas root/admin, la ficha institucional y las secuencias
 necesarias. No carga productos, ventas ni registros de prueba. El seed no
 sobrescribe cuentas ni datos ya existentes.
@@ -210,10 +216,12 @@ producción en un servidor público: ese perfil es para desarrollo y publica
 HTTP en todas las interfaces.
 
 1. Copia `.env.example` a `.env`. Genera valores independientes para `SECRET_KEY`,
-   `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `BOOTSTRAP_ROOT_PASSWORD` y
+   `MYSQL_ROOT_PASSWORD`, la contraseña de cada URL de base de datos,
+   `BOOTSTRAP_ROOT_PASSWORD` y
    `BOOTSTRAP_ADMIN_PASSWORD` (por ejemplo, `openssl rand -hex 32`). Usa el
-   valor de `MYSQL_PASSWORD` también en `DATABASE_URL`; al usar hexadecimal no
-   requiere escape URL. No reutilices contraseñas entre servicios o cuentas.
+   valor de `DATABASE_URL` para el usuario DML y `MIGRATION_DATABASE_URL` para
+   el usuario DDL; al usar hexadecimal no requieren escape URL. No reutilices
+   contraseñas entre servicios o cuentas.
 2. Conserva `COOKIE_SECURE=true`, `ALLOW_INSECURE_HTTP=false` y completa los
    datos institucionales. Cambia `PUBLIC_BASE_URL` al dominio HTTPS real cuando
    exista. Protege `.env` con permisos restrictivos y fuera de Git.
@@ -222,10 +230,13 @@ HTTP en todas las interfaces.
 
    ```bash
    docker volume create fundaprofaces-v3-mysql-data
-   docker compose --env-file .env -f backend/docker-compose.yml -f backend/docker-compose.prod.yml up --build -d
-   docker compose --env-file .env -f backend/docker-compose.yml -f backend/docker-compose.prod.yml ps
-   docker compose --env-file .env -f backend/docker-compose.yml -f backend/docker-compose.prod.yml exec app python migrate.py
+   docker compose --env-file .env -f backend/docker-compose.yml -f backend/docker-compose.prod.yml up -d db
+   docker compose --env-file .env -f backend/docker-compose.yml -f backend/docker-compose.prod.yml exec db mysql -uroot -p
+   # Crea aquí los usuarios DML y DDL indicados en "Privilegios de base de datos".
+   docker compose --env-file .env -f backend/docker-compose.yml -f backend/docker-compose.prod.yml run --build --rm migrate
+   docker compose --env-file .env -f backend/docker-compose.yml -f backend/docker-compose.prod.yml up --build -d app
    docker compose --env-file .env -f backend/docker-compose.yml -f backend/docker-compose.prod.yml exec app python seed.py
+   docker compose --env-file .env -f backend/docker-compose.yml -f backend/docker-compose.prod.yml ps
    ```
 
 La aplicación y MySQL no publican puertos en el host. Por tanto, el sistema
@@ -407,6 +418,24 @@ devolver equipos no cambia el stock de venta. El esquema está en
 
 ### Requisitos de despliegue seguro
 
+- Separa el usuario de migraciones del usuario de aplicación. El primero se usa
+  únicamente en el servicio efímero `migrate` y requiere DDL; el usuario de
+  `DATABASE_URL` debe tener solo `SELECT, INSERT, UPDATE, DELETE`. No asignes
+  privilegios DDL al usuario de aplicación ni reutilices credenciales.
+- Crea las cuentas una vez como administrador de MySQL (sustituye los nombres
+  de base y contraseñas por los de `.env`):
+
+  ```sql
+  CREATE USER 'fundaprofaces_app'@'%' IDENTIFIED BY '<app-password>';
+  GRANT SELECT, INSERT, UPDATE, DELETE ON fundaprofaces_v3.* TO 'fundaprofaces_app'@'%';
+  CREATE USER 'fundaprofaces_migrator'@'%' IDENTIFIED BY '<migration-password>';
+  GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, TRIGGER
+    ON fundaprofaces_v3.* TO 'fundaprofaces_migrator'@'%';
+  ```
+
+  El usuario de aplicación no se crea con privilegios amplios automáticamente.
+  `schema.sql` se carga por la inicialización de MySQL; las bases existentes se
+  actualizan ejecutando el servicio `migrate` con `MIGRATION_DATABASE_URL`.
 - Usa HTTPS y `COOKIE_SECURE=true` en producción. No publiques directamente el
   puerto `5000` ni MySQL.
 - Usa `TLS_DOMAIN` y `PUBLIC_BASE_URL` con el dominio real antes de exponer el

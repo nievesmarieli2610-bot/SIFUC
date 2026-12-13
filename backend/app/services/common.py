@@ -31,6 +31,31 @@ def quantity(value, field="Cantidad"):
     )
 
 
+def product_stock_base_units(product):
+    stock = Decimal(str(product.stock))
+    if product.stock_base_units is None:
+        if stock != stock.to_integral_value():
+            raise ValueError(
+                f"El stock de {product.code} no puede convertirse a unidades base "
+                "sin perder decimales; reconcilia el inventario antes de modificarlo."
+            )
+        return int(stock)
+    base_units = int(product.stock_base_units)
+    if stock != Decimal(base_units):
+        raise ValueError(
+            f"El stock de {product.code} no coincide con stock_base_units; "
+            "reconcilia el inventario antes de modificarlo."
+        )
+    return base_units
+
+
+def set_product_stock_base_units(product, base_units):
+    if isinstance(base_units, bool) or not isinstance(base_units, int) or base_units < 0:
+        raise ValueError("El stock en unidades base debe ser un entero no negativo.")
+    product.stock = Decimal(base_units)
+    product.stock_base_units = base_units
+
+
 def utc_now():
     return datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
 

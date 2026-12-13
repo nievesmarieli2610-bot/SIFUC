@@ -18,6 +18,7 @@ MIGRATION_SESSION_REVERSALS = "009_session_revocations_and_payment_reversals"
 MIGRATION_MANUAL_REFUNDS = "010_manual_payment_refunds"
 MIGRATION_PASSWORD_RESET_HASH = "011_password_reset_token_hash"
 MIGRATION_RECEIPT_TAX_DEFAULTS = "012_nonfiscal_receipt_defaults"
+MIGRATION_HARDENING = "013_forensic_stock_financial_hardening"
 
 
 def table_exists(connection, table):
@@ -97,8 +98,14 @@ def migration_001(connection):
                 connection.execute(text(f"ALTER TABLE {table} ADD KEY ix_{table}_presentation (presentation_id, producto_codigo)"))
 
     if table_exists(connection, "product_presentations"):
-        if not column_exists(connection, "movimientos_inventario", "fk_movement_presentation_product"):
-            pass
+        if not constraint_exists(connection, "movimientos_inventario", "fk_movement_presentation_product"):
+            connection.execute(text("""
+                ALTER TABLE movimientos_inventario
+                ADD CONSTRAINT fk_movement_presentation_product
+                FOREIGN KEY (presentation_id, producto_codigo)
+                REFERENCES product_presentations(id, product_code)
+                ON DELETE RESTRICT ON UPDATE CASCADE
+            """))
 
     # Backfill only if legacy stock and movements are integral. Never truncate decimals.
     rows = connection.execute(text("SELECT code, stock FROM productos")).all()
@@ -410,16 +417,10 @@ def migration_011(connection):
     if column_exists(connection, "password_reset_tokens", "token"):
         connection.execute(text("UPDATE password_reset_tokens SET used = 1 WHERE used = 0"))
         # Drop legacy plaintext token column/index.
-        try:
-            if index_exists(connection, "password_reset_tokens", "uq_reset_token"):
-                connection.execute(text("ALTER TABLE password_reset_tokens DROP INDEX uq_reset_token"))
-        except Exception:
-            pass
-        try:
-            if index_exists(connection, "password_reset_tokens", "ix_password_reset_token"):
-                connection.execute(text("ALTER TABLE password_reset_tokens DROP INDEX ix_password_reset_token"))
-        except Exception:
-            pass
+        if index_exists(connection, "password_reset_tokens", "uq_reset_token"):
+            connection.execute(text("ALTER TABLE password_reset_tokens DROP INDEX uq_reset_token"))
+        if index_exists(connection, "password_reset_tokens", "ix_password_reset_token"):
+            connection.execute(text("ALTER TABLE password_reset_tokens DROP INDEX ix_password_reset_token"))
         connection.execute(text("ALTER TABLE password_reset_tokens DROP COLUMN token"))
     # Ensure hash column is non-null + unique/indexed.
     connection.execute(text("UPDATE password_reset_tokens SET token_hash = '' WHERE token_hash IS NULL"))
@@ -428,8 +429,8 @@ def migration_011(connection):
         # remove rows with empty hash collisions defensively (should not exist)
         connection.execute(text("DELETE FROM password_reset_tokens WHERE token_hash = ''"))
         connection.execute(text("ALTER TABLE password_reset_tokens ADD UNIQUE KEY uq_reset_token_hash (token_hash)"))
-    if not index_exists(connection, "password_reset_tokens", "ix_password_reset_hash"):
-        connection.execute(text("ALTER TABLE password_reset_tokens ADD KEY ix_password_reset_hash (token_hash)"))
+    if index_exists(connection, "password_reset_tokens", "ix_password_reset_hash"):
+        connection.execute(text("ALTER TABLE password_reset_tokens DROP INDEX ix_password_reset_hash"))
 
 
 def migration_012(connection):
@@ -451,18 +452,220 @@ def migration_012(connection):
 def migration_002(connection):
     tables = (
         ("productos", "costo"),
+        ("product_presentations", "cost_usd"),
         ("movimientos_inventario", "costo_unitario"),
         ("factura_items", "costo_unitario"),
         ("compra_items", "costo_unitario"),
     )
     for table, column in tables:
-        count = connection.execute(text(f"SELECT COUNT(*) FROM {table} WHERE {column} IS NOT NULL AND ROUND({column}, 2) <> {column}")).scalar()
-        if count:
-            raise RuntimeError(f"No se puede migrar {table}.{column}: existen valores con más de 2 decimales")
-    connection.execute(text("ALTER TABLE productos MODIFY COLUMN costo DECIMAL(12,2) NOT NULL DEFAULT 0"))
-    connection.execute(text("ALTER TABLE movimientos_inventario MODIFY COLUMN costo_unitario DECIMAL(12,2) NOT NULL"))
-    connection.execute(text("ALTER TABLE factura_items MODIFY COLUMN costo_unitario DECIMAL(12,2) NOT NULL"))
-    connection.execute(text("ALTER TABLE compra_items MODIFY COLUMN costo_unitario DECIMAL(12,2) NOT NULL"))
+        if table_exists(connection, table) and column_exists(connection, table, column):
+            connection.execute(text(
+                f"ALTER TABLE `{table}` MODIFY COLUMN `{column}` DECIMAL(14,4) NOT NULL"
+            ))
+
+
+def migration_013(connection):
+    precision_columns = (
+        ("productos", "costo", "DECIMAL(14,4) NOT NULL DEFAULT 0"),
+        ("product_presentations", "cost_usd", "DECIMAL(14,4) NOT NULL"),
+        ("compra_items", "costo_unitario", "DECIMAL(14,4) NOT NULL"),
+        ("factura_items", "costo_unitario", "DECIMAL(14,4) NOT NULL"),
+        ("movimientos_inventario", "costo_unitario", "DECIMAL(14,4) NOT NULL"),
+    )
+    for table, column, definition in precision_columns:
+        if table_exists(connection, table) and column_exists(connection, table, column):
+            connection.execute(text(
+                f"ALTER TABLE `{table}` MODIFY COLUMN `{column}` {definition}"
+            ))
+
+    if table_exists(connection, "password_reset_tokens") and index_exists(
+        connection, "password_reset_tokens", "ix_password_reset_hash"
+    ):
+        connection.execute(text(
+            "ALTER TABLE password_reset_tokens DROP INDEX ix_password_reset_hash"
+        ))
+
+    if table_exists(connection, "productos") and column_exists(
+        connection, "productos", "stock_base_units"
+    ):
+        mismatched_stock = connection.execute(text("""
+            SELECT code FROM productos
+            WHERE stock_base_units IS NOT NULL AND stock <> stock_base_units
+            LIMIT 1
+        """)).scalar()
+        if mismatched_stock is not None:
+            raise RuntimeError(
+                "No se puede sincronizar productos.stock con stock_base_units: "
+                f"el producto {mismatched_stock} tiene valores distintos."
+            )
+        fractional_stock = connection.execute(text("""
+            SELECT code FROM productos
+            WHERE stock_base_units IS NULL AND stock <> FLOOR(stock)
+            LIMIT 1
+        """)).scalar()
+        if fractional_stock is not None:
+            raise RuntimeError(
+                "No se puede sincronizar productos.stock con stock_base_units: "
+                f"el producto {fractional_stock} tiene stock fraccionario que requiere "
+                "reconciliación explícita en unidades base."
+            )
+        connection.execute(text("""
+            UPDATE productos
+            SET stock_base_units = CAST(stock AS SIGNED)
+            WHERE stock_base_units IS NULL
+        """))
+        connection.execute(text(
+            "ALTER TABLE productos MODIFY COLUMN stock_base_units INT NOT NULL DEFAULT 0"
+        ))
+        if not constraint_exists(connection, "productos", "ck_product_stock_base_sync"):
+            connection.execute(text("""
+                ALTER TABLE productos
+                ADD CONSTRAINT ck_product_stock_base_sync
+                CHECK (stock_base_units >= 0 AND stock = stock_base_units)
+            """))
+
+    checks = (
+        ("productos", "ck_product_stock_nonnegative", "stock >= 0"),
+        ("productos", "ck_product_min_nonnegative", "stock_min >= 0"),
+        ("productos", "ck_product_stock_base_nonnegative", "stock_base_units >= 0"),
+        ("productos", "ck_product_minimum_base_positive", "minimum_base_units >= 1"),
+        ("product_presentations", "ck_presentation_cost_nonnegative", "cost_usd >= 0"),
+        ("compras", "ck_purchase_total_usd_nonnegative", "total_usd >= 0"),
+        ("compras", "ck_purchase_total_bs_nonnegative", "total_bs >= 0"),
+        ("compras", "ck_purchase_rate_positive", "tasa_usd_bs > 0"),
+        ("egresos", "ck_expense_amount_positive", "monto_usd > 0"),
+        ("egresos", "ck_expense_rate_positive", "tasa_usd_bs > 0"),
+    )
+    for table, constraint, expression in checks:
+        if table_exists(connection, table) and not constraint_exists(connection, table, constraint):
+            connection.execute(text(
+                f"ALTER TABLE `{table}` ADD CONSTRAINT `{constraint}` CHECK ({expression})"
+            ))
+
+    trigger_definitions = {
+        "usuarios_no_delete": """
+            CREATE TRIGGER usuarios_no_delete
+            BEFORE DELETE ON usuarios FOR EACH ROW
+            SIGNAL SQLSTATE '45000'
+              SET MESSAGE_TEXT = 'Las cuentas se desactivan; no se eliminan de la base de datos'
+        """,
+        "auditoria_no_update": """
+            CREATE TRIGGER auditoria_no_update
+            BEFORE UPDATE ON auditoria FOR EACH ROW
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'La bitácora de auditoría es append-only'
+        """,
+        "auditoria_no_delete": """
+            CREATE TRIGGER auditoria_no_delete
+            BEFORE DELETE ON auditoria FOR EACH ROW
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'La bitácora de auditoría es append-only'
+        """,
+        "inventory_movement_no_update": """
+            CREATE TRIGGER inventory_movement_no_update
+            BEFORE UPDATE ON movimientos_inventario FOR EACH ROW
+            SIGNAL SQLSTATE '45000'
+              SET MESSAGE_TEXT = 'El Kardex es inmutable; registra un movimiento compensatorio'
+        """,
+        "inventory_movement_no_delete": """
+            CREATE TRIGGER inventory_movement_no_delete
+            BEFORE DELETE ON movimientos_inventario FOR EACH ROW
+            SIGNAL SQLSTATE '45000'
+              SET MESSAGE_TEXT = 'El Kardex es inmutable; no se pueden eliminar movimientos'
+        """,
+        "cierre_confirmado_no_update": """
+            CREATE TRIGGER cierre_confirmado_no_update
+            BEFORE UPDATE ON cierres_caja FOR EACH ROW
+            BEGIN
+              IF OLD.estado = 'CONFIRMADO' THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Un cierre confirmado es inmutable';
+              END IF;
+            END
+        """,
+        "cierre_confirmado_no_delete": """
+            CREATE TRIGGER cierre_confirmado_no_delete
+            BEFORE DELETE ON cierres_caja FOR EACH ROW
+            BEGIN
+              IF OLD.estado = 'CONFIRMADO' THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Un cierre confirmado es inmutable';
+              END IF;
+            END
+        """,
+        "conteo_cierre_no_insert_confirmado": """
+            CREATE TRIGGER conteo_cierre_no_insert_confirmado
+            BEFORE INSERT ON cierre_caja_conteos FOR EACH ROW
+            BEGIN
+              IF (SELECT estado FROM cierres_caja WHERE id = NEW.cierre_id) = 'CONFIRMADO' THEN
+                SIGNAL SQLSTATE '45000'
+                  SET MESSAGE_TEXT = 'No se pueden agregar conteos a un cierre confirmado';
+              END IF;
+            END
+        """,
+        "conteo_cierre_no_update_confirmado": """
+            CREATE TRIGGER conteo_cierre_no_update_confirmado
+            BEFORE UPDATE ON cierre_caja_conteos FOR EACH ROW
+            BEGIN
+              IF (SELECT estado FROM cierres_caja WHERE id = OLD.cierre_id) = 'CONFIRMADO' THEN
+                SIGNAL SQLSTATE '45000'
+                  SET MESSAGE_TEXT = 'No se pueden modificar conteos de un cierre confirmado';
+              END IF;
+            END
+        """,
+        "conteo_cierre_no_delete_confirmado": """
+            CREATE TRIGGER conteo_cierre_no_delete_confirmado
+            BEFORE DELETE ON cierre_caja_conteos FOR EACH ROW
+            BEGIN
+              IF (SELECT estado FROM cierres_caja WHERE id = OLD.cierre_id) = 'CONFIRMADO' THEN
+                SIGNAL SQLSTATE '45000'
+                  SET MESSAGE_TEXT = 'No se pueden eliminar conteos de un cierre confirmado';
+              END IF;
+            END
+        """,
+        "invoice_payment_reversal_no_update": """
+            CREATE TRIGGER invoice_payment_reversal_no_update
+            BEFORE UPDATE ON factura_pagos_reversos FOR EACH ROW
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Un reverso de pago es inmutable'
+        """,
+        "invoice_payment_reversal_no_delete": """
+            CREATE TRIGGER invoice_payment_reversal_no_delete
+            BEFORE DELETE ON factura_pagos_reversos FOR EACH ROW
+            SIGNAL SQLSTATE '45000'
+              SET MESSAGE_TEXT = 'Un reverso de pago no se puede eliminar'
+        """,
+        "invoice_payment_refund_no_update": """
+            CREATE TRIGGER invoice_payment_refund_no_update
+            BEFORE UPDATE ON factura_pagos_reembolsos FOR EACH ROW
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Un registro de reembolso es inmutable'
+        """,
+        "invoice_payment_refund_no_delete": """
+            CREATE TRIGGER invoice_payment_refund_no_delete
+            BEFORE DELETE ON factura_pagos_reembolsos FOR EACH ROW
+            SIGNAL SQLSTATE '45000'
+              SET MESSAGE_TEXT = 'Un registro de reembolso no se puede eliminar'
+        """,
+    }
+    trigger_tables = {
+        "usuarios_no_delete": "usuarios",
+        "auditoria_no_update": "auditoria",
+        "auditoria_no_delete": "auditoria",
+        "inventory_movement_no_update": "movimientos_inventario",
+        "inventory_movement_no_delete": "movimientos_inventario",
+        "cierre_confirmado_no_update": "cierres_caja",
+        "cierre_confirmado_no_delete": "cierres_caja",
+        "conteo_cierre_no_insert_confirmado": "cierre_caja_conteos",
+        "conteo_cierre_no_update_confirmado": "cierre_caja_conteos",
+        "conteo_cierre_no_delete_confirmado": "cierre_caja_conteos",
+        "invoice_payment_reversal_no_update": "factura_pagos_reversos",
+        "invoice_payment_reversal_no_delete": "factura_pagos_reversos",
+        "invoice_payment_refund_no_update": "factura_pagos_reembolsos",
+        "invoice_payment_refund_no_delete": "factura_pagos_reembolsos",
+    }
+    for trigger, definition in trigger_definitions.items():
+        if not table_exists(connection, trigger_tables[trigger]):
+            raise RuntimeError(
+                f"No se puede instalar el trigger {trigger}: "
+                f"falta la tabla {trigger_tables[trigger]}."
+            )
+        if not trigger_exists(connection, trigger):
+            connection.execute(text(definition))
 
 
 def load_local_env():
@@ -483,7 +686,13 @@ def migrate():
     load_local_env()
     from app import create_app
     from app.models import db
-    app = create_app()
+    migration_url = os.environ.get("MIGRATION_DATABASE_URL")
+    if not migration_url:
+        raise RuntimeError("Configura MIGRATION_DATABASE_URL para ejecutar las migraciones.")
+    app = create_app({
+        "TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": migration_url,
+    })
     with app.app_context():
         with db.engine.begin() as connection:
             ensure_migration_table(connection)
@@ -559,6 +768,12 @@ def migrate():
                 print(f"Aplicada migración {MIGRATION_RECEIPT_TAX_DEFAULTS}")
             else:
                 print(f"Migración {MIGRATION_RECEIPT_TAX_DEFAULTS} ya aplicada")
+            if not is_applied(connection, MIGRATION_HARDENING):
+                migration_013(connection)
+                mark_applied(connection, MIGRATION_HARDENING)
+                print(f"Aplicada migración {MIGRATION_HARDENING}")
+            else:
+                print(f"Migración {MIGRATION_HARDENING} ya aplicada")
 
 
 if __name__ == "__main__":

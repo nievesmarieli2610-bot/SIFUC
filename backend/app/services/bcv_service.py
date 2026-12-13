@@ -32,6 +32,10 @@ class RateSyncResult:
     error: str | None = None
 
 
+class RateBlockedError(ValueError):
+    pass
+
+
 def _decimal_rate(value: object) -> Decimal | None:
     if isinstance(value, bool):
         return None
@@ -115,32 +119,19 @@ def _request_error(error: requests.RequestException) -> str:
 def _latest_rate():
     row = db.session.scalar(
         db.select(ExchangeRate)
-        .where(ExchangeRate.status == "active")
         .order_by(ExchangeRate.date.desc(), ExchangeRate.created_at.desc(), ExchangeRate.id.desc())
         .limit(1)
     )
-    return row.usd_to_ves if row else None
+    if row is None or row.status != "active" or is_rate_blocked(row.date):
+        return None
+    return row.usd_to_ves
 
 
-def is_rate_blocked_today():
-    today = business_today()
-    latest_block = db.session.scalar(
-        db.select(ExchangeRate)
-        .where(ExchangeRate.date == today, ExchangeRate.status == "blocked_drop")
-        .order_by(ExchangeRate.created_at.desc(), ExchangeRate.id.desc())
-        .limit(1)
-    )
-    manual = _manual_rate_today()
-    return latest_block is not None and (
-        manual is None or (manual.created_at, manual.id) <= (latest_block.created_at, latest_block.id)
-    )
-
-
-def _manual_rate_today():
-    manual = db.session.scalar(
+def _manual_rate_for_day(day):
+    return db.session.scalar(
         db.select(ExchangeRate)
         .where(
-            ExchangeRate.date == business_today(),
+            ExchangeRate.date == day,
             ExchangeRate.source == "manual_override",
             ExchangeRate.status == "active",
             ExchangeRate.user_id.is_not(None),
@@ -148,20 +139,61 @@ def _manual_rate_today():
         .order_by(ExchangeRate.created_at.desc(), ExchangeRate.id.desc())
         .limit(1)
     )
-    if manual is None:
-        return None
+
+
+def is_rate_blocked(day):
     latest_block = db.session.scalar(
         db.select(ExchangeRate)
-        .where(
-            ExchangeRate.date == business_today(),
-            ExchangeRate.status == "blocked_drop",
-        )
+        .where(ExchangeRate.date == day, ExchangeRate.status == "blocked_drop")
         .order_by(ExchangeRate.created_at.desc(), ExchangeRate.id.desc())
         .limit(1)
     )
-    if latest_block and (manual.created_at, manual.id) <= (latest_block.created_at, latest_block.id):
+    manual = _manual_rate_for_day(day)
+    return latest_block is not None and (
+        manual is None or (manual.created_at, manual.id) <= (latest_block.created_at, latest_block.id)
+    )
+
+
+def is_rate_blocked_today():
+    return is_rate_blocked(business_today())
+
+
+def _manual_rate_today():
+    manual = _manual_rate_for_day(business_today())
+    return manual if manual is not None and not is_rate_blocked_today() else None
+
+
+def effective_rate_for_day(day):
+    manual = _manual_rate_for_day(day)
+    if manual is not None and not is_rate_blocked(day):
+        return manual.usd_to_ves
+    if is_rate_blocked(day):
         return None
-    return manual
+    row = db.session.scalar(
+        db.select(ExchangeRate)
+        .where(ExchangeRate.date == day)
+        .order_by(ExchangeRate.created_at.desc(), ExchangeRate.id.desc())
+        .limit(1)
+    )
+    return row.usd_to_ves if row and row.status == "active" else None
+
+
+def require_report_rates_available(start_day, end_day):
+    blocked_days = db.session.scalars(
+        db.select(ExchangeRate.date)
+        .where(
+            ExchangeRate.date >= start_day,
+            ExchangeRate.date <= end_day,
+            ExchangeRate.status == "blocked_drop",
+        )
+        .distinct()
+    ).all()
+    for day in blocked_days:
+        if is_rate_blocked(day):
+            raise RateBlockedError(
+                f"El reporte no puede generarse: la tasa del {day.isoformat()} "
+                "está bloqueada por una caída y no tiene una autorización manual posterior."
+            )
 
 
 def _refresh_presentation_price_snapshots(rate: Decimal) -> None:
@@ -187,18 +219,12 @@ def current_rate(*, allow_sync: bool = False):
         except Exception:
             current_app.logger.exception("BCV sync on read failed; serving cached rate.")
     today = business_today()
-    manual = _manual_rate_today()
-    if manual:
-        return manual.usd_to_ves
+    effective_rate = effective_rate_for_day(today)
+    if effective_rate is not None:
+        return effective_rate
     if is_rate_blocked_today():
         return None
-    latest_today = db.session.scalar(
-        db.select(ExchangeRate)
-        .where(ExchangeRate.date == today)
-        .order_by(ExchangeRate.created_at.desc(), ExchangeRate.id.desc())
-        .limit(1)
-    )
-    return latest_today.usd_to_ves if latest_today and latest_today.status == "active" else _latest_rate()
+    return _latest_rate()
 
 
 def sync_official_rate(actor_id: int | None = None, *, force: bool = False) -> RateSyncResult:

@@ -6,7 +6,6 @@ from flask import current_app
 
 from app.models import (
     Company,
-    ExchangeRate,
     InventoryMovement,
     Invoice,
     InvoiceItem,
@@ -20,8 +19,17 @@ from app.models import (
     PAYMENT_METHODS,
 )
 from app.services.audit import record_event
-from app.services.bcv_service import _manual_rate_today, is_rate_blocked_today
-from app.services.common import CENT, business_today, decimal_value, money, quantity, utc_now
+from app.services.bcv_service import current_rate, effective_rate_for_day
+from app.services.common import (
+    CENT,
+    business_today,
+    decimal_value,
+    money,
+    product_stock_base_units,
+    quantity,
+    set_product_stock_base_units,
+    utc_now,
+)
 from app.services.validators import strict_integer
 
 
@@ -38,21 +46,7 @@ def next_document(session, name, prefix):
 
 
 def get_exact_rate(day):
-    if day == business_today():
-        if is_rate_blocked_today():
-            return None
-        manual = _manual_rate_today()
-        if manual:
-            return manual.usd_to_ves
-    rate = db.session.scalar(
-        db.select(ExchangeRate)
-        .where(ExchangeRate.date == day)
-        .order_by(ExchangeRate.created_at.desc(), ExchangeRate.id.desc())
-        .limit(1)
-    )
-    if rate and rate.status != "active":
-        return None
-    return rate.usd_to_ves if rate else None
+    return effective_rate_for_day(day)
 
 
 def _validate_payments(payload, total, rate):
@@ -136,14 +130,13 @@ def create_invoice(payload, actor_id):
             ).scalar_one_or_none()
             if product is None:
                 raise ValueError(f"El producto {code} no está disponible.")
-            available_base = int(product.stock_base_units) if product.stock_base_units is not None else int(product.stock)
+            available_base = product_stock_base_units(product)
             if available_base < quantities[code]:
                 raise ValueError(f"Stock insuficiente de {product.name}: disponible {available_base} unidades base.")
             products[code] = product
 
         rate = get_exact_rate(business_today())
         if rate is None:
-            from app.services.bcv_service import current_rate
             rate = current_rate()
         if rate is None or rate <= 0:
             raise ValueError("No hay una tasa de cambio válida. Registra la tasa de hoy antes de emitir el comprobante.")
@@ -210,9 +203,11 @@ def create_invoice(payload, actor_id):
         stock_updates = []
         for item in invoice_items:
             product = item["product"]
-            previous_base = int(product.stock_base_units) if product.stock_base_units is not None else int(product.stock)
-            product.stock -= Decimal(item["base_quantity"])
-            product.stock_base_units = max(0, previous_base - item["base_quantity"])
+            previous_base = product_stock_base_units(product)
+            set_product_stock_base_units(
+                product,
+                max(0, previous_base - item["base_quantity"]),
+            )
             db.session.add(InvoiceItem(
                 invoice_number=invoice_number,
                 product_code=product.code,
@@ -519,9 +514,11 @@ def void_invoice(number, reason, actor_id):
             ).scalar_one_or_none()
             if product is None:
                 raise ValueError(f"No se encontró el producto {item.product_code} para restituir stock.")
-            previous_base = int(product.stock_base_units) if product.stock_base_units is not None else int(product.stock)
-            product.stock += item.quantity
-            product.stock_base_units = previous_base + int(item.quantity)
+            previous_base = product_stock_base_units(product)
+            set_product_stock_base_units(
+                product,
+                previous_base + int(item.quantity),
+            )
             db.session.add(InventoryMovement(
                 product_code=product.code,
                 kind="ANULACION",

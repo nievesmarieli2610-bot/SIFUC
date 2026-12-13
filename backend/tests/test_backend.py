@@ -6,11 +6,14 @@ from zipfile import ZipFile
 
 import pytest
 from openpyxl import Workbook, load_workbook
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import create_app
 from app.models import (
     AdminPermission,
+    AuditEvent,
     Company,
     EquipmentLoan,
     ExchangeRate,
@@ -22,6 +25,7 @@ from app.models import (
     LoanableEquipment,
     PasswordResetToken,
     Product,
+    PurchaseItem,
     ServerSessionRecord,
     Supplier,
     SupplierProduct,
@@ -33,11 +37,13 @@ from app.models import (
 from app.services.common import business_now, business_today, utc_now
 from app.services.administration import get_company, update_company
 from app.services.bcv_service import current_rate, parse_official_rate, sync_official_rate
-from app.services.accounting import financial_metrics
+from app.services.accounting import build_report, financial_metrics
 from app.services.cash import cash_overview
 from app.services.email import EmailDeliveryError
+from app.services.inventory_catalog import create_product_presentation
+from app.services.purchases import create_purchase
 from app.services.security import hash_password_reset_token
-from migrate import migration_008
+from migrate import migration_008, migration_013
 
 
 @pytest.fixture()
@@ -55,6 +61,8 @@ def app():
     with application.app_context():
         db.drop_all()
         db.create_all()
+        with db.engine.begin() as connection:
+            migration_013(connection)
         root = User(
             username="root",
             email="root@example.test",
@@ -128,6 +136,88 @@ def app():
 @pytest.fixture()
 def client(app):
     return app.test_client()
+
+
+@pytest.mark.parametrize(
+    ("table", "operation", "column"),
+    [
+        ("movimientos_inventario", "UPDATE", "motivo"),
+        ("movimientos_inventario", "DELETE", None),
+        ("auditoria", "UPDATE", "accion"),
+        ("auditoria", "DELETE", None),
+    ],
+)
+def test_mysql_rejects_changes_to_kardex_and_audit(app, table, operation, column):
+    with app.app_context():
+        if table == "auditoria":
+            user = db.session.scalar(db.select(User).where(User.username == "root"))
+            row = AuditEvent(
+                user_id=user.id,
+                username=user.username,
+                role=user.role,
+                module="pruebas",
+                action="registro_inmutable",
+            )
+            db.session.add(row)
+            db.session.commit()
+        else:
+            row = db.session.scalar(db.select(InventoryMovement))
+
+        statement = (
+            f"UPDATE {table} SET {column} = {column} WHERE id = :id"
+            if operation == "UPDATE"
+            else f"DELETE FROM {table} WHERE id = :id"
+        )
+        with pytest.raises(DBAPIError):
+            db.session.execute(text(statement), {"id": row.id})
+        db.session.rollback()
+
+
+def test_blocked_rate_stops_purchases_conversions_and_reports(app):
+    with app.app_context():
+        root = db.session.scalar(db.select(User).where(User.username == "root"))
+        db.session.add(ExchangeRate(
+            date=business_today(),
+            usd_to_ves=Decimal("39.0000"),
+            source="bcv_api",
+            status="blocked_drop",
+            user_id=root.id,
+            created_at=utc_now(),
+            observed_at=utc_now(),
+        ))
+        db.session.commit()
+
+        with pytest.raises(ValueError, match="tasa BCV"):
+            create_purchase({
+                "supplier": "Proveedor de prueba",
+                "items": [{"code": "TEST-001", "quantity": 1, "unit_cost": "1.0000"}],
+            }, root.id)
+        with pytest.raises(ValueError, match="bloqueada"):
+            create_product_presentation("TEST-001", {
+                "name": "Presentación bloqueada",
+                "conversion_factor": 2,
+                "cost_usd": "1.0000",
+                "pricing_mode": "formula",
+                "margin_percent": "10",
+            }, root.id)
+        with pytest.raises(ValueError, match="tasa del"):
+            build_report(business_today().isoformat(), business_today().isoformat())
+
+
+def test_costs_keep_four_decimal_places_through_purchase(app):
+    with app.app_context():
+        root = db.session.scalar(db.select(User).where(User.username == "root"))
+        purchase = create_purchase({
+            "supplier": "Proveedor de precisión",
+            "items": [{"code": "TEST-001", "quantity": 1, "unit_cost": "1.2345"}],
+        }, root.id)
+        assert purchase["total"] == Decimal("1.23")
+        product = db.session.get(Product, "TEST-001")
+        item = db.session.scalar(db.select(PurchaseItem).where(
+            PurchaseItem.purchase_number == purchase["number"]
+        ))
+        assert product.cost == Decimal("1.8724")
+        assert item.unit_cost == Decimal("1.2345")
 
 
 def login(client, role="admin"):

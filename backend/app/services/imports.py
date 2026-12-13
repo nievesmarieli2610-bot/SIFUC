@@ -8,8 +8,18 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models import ImportBatch, ImportBatchRow, InventoryMovement, Product, db
 from app.services.audit import record_event
-from app.services.common import utc_now
-from app.services.validators import decimal_12_2, normalize_barcode, strict_integer, validate_name
+from app.services.common import (
+    product_stock_base_units,
+    set_product_stock_base_units,
+    utc_now,
+)
+from app.services.validators import (
+    decimal_12_2,
+    decimal_14_4,
+    normalize_barcode,
+    strict_integer,
+    validate_name,
+)
 
 
 REQUIRED_COLUMNS = ("code", "name", "stock", "minimum", "cost", "price")
@@ -76,7 +86,7 @@ def preview_excel(file_storage, actor_id):
                 parsed["unit"] = validate_name(source.get("unit") or "unidad", "Unidad", max_length=20)
                 parsed["stock"] = strict_integer(source.get("stock", 0), "Stock", minimum=0)
                 parsed["minimum"] = strict_integer(source.get("minimum", 0), "Stock mínimo", minimum=0)
-                parsed["cost"] = decimal_12_2(source.get("cost", 0), "Costo", minimum=Decimal("0"))
+                parsed["cost"] = decimal_14_4(source.get("cost", 0), "Costo", minimum=Decimal("0"))
                 parsed["price"] = decimal_12_2(source.get("price", 0), "Precio", minimum=Decimal("0"))
                 parsed["barcode"] = normalize_barcode(source.get("barcode"))
                 parsed["base_unit_name"] = validate_name(source.get("base_unit_name") or parsed["unit"], "Unidad base", max_length=30)
@@ -131,7 +141,7 @@ def preview_excel(file_storage, actor_id):
             parsed["unit"] = validate_name(source.get("unit") or "unidad", "Unidad", max_length=20)
             parsed["stock"] = strict_integer(source.get("stock", 0), "Stock", minimum=0)
             parsed["minimum"] = strict_integer(source.get("minimum", 0), "Stock mínimo", minimum=0)
-            parsed["cost"] = decimal_12_2(source.get("cost", 0), "Costo", minimum=Decimal("0"))
+            parsed["cost"] = decimal_14_4(source.get("cost", 0), "Costo", minimum=Decimal("0"))
             parsed["price"] = decimal_12_2(source.get("price", 0), "Precio", minimum=Decimal("0"))
             parsed["barcode"] = normalize_barcode(source.get("barcode"))
             parsed["base_unit_name"] = validate_name(source.get("base_unit_name") or parsed["unit"], "Unidad base", max_length=30)
@@ -186,7 +196,7 @@ def confirm_excel(batch_id, actor_id):
             product = db.session.execute(db.select(Product).where(Product.code == code).with_for_update()).scalar_one_or_none()
             stock = strict_integer(source["stock"], "Stock", minimum=0)
             minimum = strict_integer(source["minimum"], "Stock mínimo", minimum=0)
-            cost = decimal_12_2(source["cost"], "Costo", minimum=Decimal("0"))
+            cost = decimal_14_4(source["cost"], "Costo", minimum=Decimal("0"))
             price = decimal_12_2(source["price"], "Precio", minimum=Decimal("0"))
             name = validate_name(source["name"], "Nombre", max_length=120)
             barcode = normalize_barcode(source.get("barcode"))
@@ -236,9 +246,8 @@ def confirm_excel(batch_id, actor_id):
                 product.price=price
                 product.barcode=barcode
 
-                delta = stock - int(product.stock_base_units or product.stock)
-                product.stock=Decimal(stock)
-                product.stock_base_units=stock
+                delta = stock - product_stock_base_units(product)
+                set_product_stock_base_units(product, stock)
                 if delta:
                     db.session.add(InventoryMovement(
                         product_code=code,

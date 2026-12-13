@@ -129,8 +129,31 @@ def decimal_12_2(value, field="Monto", *, minimum=None, maximum=None):
     return quantized
 
 
+def decimal_14_4(value, field="Monto", *, minimum=None, maximum=None):
+    if isinstance(value, bool) or isinstance(value, float):
+        raise ValueError(f"{field} debe ser Decimal o texto decimal; no se aceptan float.")
+    if not isinstance(value, (Decimal, str, int)):
+        raise ValueError(f"{field} debe ser Decimal o texto decimal.")
+    try:
+        result = value if isinstance(value, Decimal) else Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{field} debe ser un valor decimal válido.") from None
+    if not result.is_finite():
+        raise ValueError(f"{field} debe ser un decimal finito.")
+    quantized = result.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    if quantized != result.normalize():
+        raise ValueError(f"{field} excede la precisión de 4 decimales.")
+    if quantized.copy_abs() >= Decimal("10000000000"):
+        raise ValueError(f"{field} excede el máximo DECIMAL(14, 4).")
+    if minimum is not None and quantized < minimum:
+        raise ValueError(f"{field} no puede ser menor que {minimum}.")
+    if maximum is not None and quantized > maximum:
+        raise ValueError(f"{field} no puede ser mayor que {maximum}.")
+    return quantized
+
+
 def formula_price(cost_usd, margin_percent):
-    cost = decimal_12_2(cost_usd, "Costo", minimum=Decimal("0"))
+    cost = decimal_14_4(cost_usd, "Costo", minimum=Decimal("0"))
     margin = decimal_12_2(margin_percent, "Margen", minimum=Decimal("0"))
     calculated = cost * (Decimal("1") + margin / Decimal("100"))
     rounded = calculated.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

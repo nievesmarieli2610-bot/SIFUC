@@ -5,8 +5,6 @@ services:
     command: --log-bin-trust-function-creators=1
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:?Set MYSQL_DATABASE in .env}
-      MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER in .env}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
     volumes:
       - mysql_data:/var/lib/mysql
@@ -64,9 +62,25 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+  migrate:
+    build: .
+    profiles: ["migration"]
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    command: ["python", "migrate.py"]
   test-db:
     image: mysql:8.4
     profiles: ["testing"]
+    command: --log-bin-trust-function-creators=1
     environment:
       MYSQL_DATABASE: fundaprofaces_v3_test
       MYSQL_USER: fundaprofaces_test

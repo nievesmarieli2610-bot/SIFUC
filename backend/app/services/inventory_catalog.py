@@ -16,6 +16,7 @@ from app.services.common import utc_now
 from app.services.validators import (
     bolivar_price,
     decimal_12_2,
+    decimal_14_4,
     formula_price,
     normalize_barcode,
     normalize_supplier_code,
@@ -79,20 +80,23 @@ def link_supplier_product(supplier_id, product_code, raw_supplier_code, actor_id
 def create_product_presentation(product_code, payload, actor_id):
     if not isinstance(payload, dict):
         raise ValueError("Los datos de la presentación no son válidos.")
+    if is_rate_blocked_today():
+        raise ValueError(
+            "La tasa BCV está bloqueada por una caída; las conversiones de presentación "
+            "se reanudan cuando se autorice una tasa operativa."
+        )
     product = db.session.get(Product, product_code)
     if product is None or not product.active:
         raise LookupError("El producto no está disponible.")
 
     name = validate_name(payload.get("name", ""), "Nombre de la presentación", max_length=80)
     factor = strict_integer(payload.get("conversion_factor"), "Factor de conversión", minimum=1)
-    cost = decimal_12_2(payload.get("cost_usd"), "Costo USD", minimum=Decimal("0"))
+    cost = decimal_14_4(payload.get("cost_usd"), "Costo USD", minimum=Decimal("0"))
     mode = str(payload.get("pricing_mode") or "").strip()
     if mode == "manual":
         margin = None
         price = decimal_12_2(payload.get("price_usd"), "Precio USD", minimum=Decimal("0"))
     elif mode == "formula":
-        if is_rate_blocked_today():
-            raise ValueError("La tasa BCV está bloqueada por una caída; usa precio manual hasta autorizar la tasa operativa.")
         margin = decimal_12_2(
             payload.get("margin_percent"),
             "Margen",

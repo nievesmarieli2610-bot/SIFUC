@@ -3,7 +3,13 @@ from decimal import Decimal
 
 from app.models import Expense, ExchangeRate, InventoryMovement, Product, db
 from app.services.audit import record_event
-from app.services.common import money, quantity, utc_now
+from app.services.common import (
+    money,
+    product_stock_base_units,
+    quantity,
+    set_product_stock_base_units,
+    utc_now,
+)
 from app.services.bcv_service import current_rate
 from app.services.validators import decimal_12_2, strict_integer, validate_name
 
@@ -55,11 +61,10 @@ def create_shrinkage(payload, actor_id):
         ).scalar_one_or_none()
         if product is None:
             raise LookupError("El producto no está disponible.")
-        available = int(product.stock_base_units) if product.stock_base_units is not None else int(product.stock)
+        available = product_stock_base_units(product)
         if available < amount:
             raise ValueError(f"Stock insuficiente: hay {product.stock} {product.unit}.")
-        product.stock -= Decimal(amount)
-        product.stock_base_units = available - amount
+        set_product_stock_base_units(product, available - amount)
         db.session.add(InventoryMovement(
             product_code=code,
             kind="MERMA",

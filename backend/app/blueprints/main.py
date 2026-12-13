@@ -7,7 +7,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, s
 from app.models import CashClosing, Company, db
 from app.services.accounting import build_report, dashboard_data
 from app.services.administration import get_company, list_audit_events
-from app.services.bcv_service import current_rate
+from app.services.bcv_service import RateBlockedError, current_rate
 from app.services.cash import cash_overview
 from app.services.catalog import list_inventory_movements, list_products
 from app.services.expenses import list_expenses
@@ -274,6 +274,8 @@ def report():
     report_builder = list_equipment_movements if report_type == "equipos" else build_report
     try:
         data = report_builder(start, end)
+    except RateBlockedError as error:
+        abort(409, description=str(error))
     except ValueError as error:
         data = report_builder(start_default, today.isoformat())
         report_error = str(error)
@@ -301,6 +303,8 @@ def print_report():
     report_builder = list_equipment_movements if report_type == "equipos" else build_report
     try:
         data = report_builder(request.args.get("desde"), request.args.get("hasta"))
+    except RateBlockedError as error:
+        abort(409, description=str(error))
     except ValueError as error:
         abort(400, description=str(error))
     if report_type == "equipos":
@@ -333,6 +337,8 @@ def download_report(file_format):
     report_builder = list_equipment_movements if report_type == "equipos" else build_report
     try:
         data = report_builder(request.args.get("desde"), request.args.get("hasta"))
+    except RateBlockedError as error:
+        abort(409, description=str(error))
     except ValueError as error:
         abort(400, description=str(error))
     from app.services.exports import (
