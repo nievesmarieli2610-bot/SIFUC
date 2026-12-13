@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-heading">
-  <div><div class="eyebrow">{{ dashboard.today.strftime('%d/%m/%Y') }}</div><h1>Bienvenido, {{ current_user.full_name }} <span class="wave">✦</span></h1><p class="muted">Resumen calculado desde las operaciones registradas.</p></div>
+  <div><div class="eyebrow">{{ dashboard.today.strftime('%d/%m/%Y') }}</div><h1>Bienvenido, {{ current_user.full_name }}</h1><p class="muted">Resumen calculado desde las operaciones registradas.</p></div>
   {% if is_admin and can('facturacion') %}<a href="{{ url_for('main.pos') }}" class="btn btn-primary">＋ Nueva venta</a>{% endif %}
 </div>
-<div class="quick-actions">
+<div class="quick-actions dashboard-quick">
   {% if is_admin and can('facturacion') %}<a class="quick-action primary-quick" href="{{ url_for('main.pos') }}"><span class="quick-icon">▣</span><span><strong>Nueva venta</strong><small>Abrir punto de venta</small></span><b>→</b></a>{% endif %}
   {% if can('productos') %}<a class="quick-action" href="{{ url_for('main.products') }}"><span class="quick-icon">▦</span><span><strong>Ver inventario</strong><small>Productos y existencias</small></span><b>→</b></a>{% endif %}
   {% if can('caja') %}<a class="quick-action" href="{{ url_for('main.cash') }}"><span class="quick-icon">▤</span><span><strong>{{ 'Corte de caja' if is_admin else 'Revisar caja' }}</strong><small>{{ 'Cuadrar turno' if is_admin else 'Cierres recientes' }}</small></span><b>→</b></a>{% endif %}
@@ -12,18 +12,16 @@
   {% if is_root %}<a class="quick-action" href="{{ url_for('main.users') }}"><span class="quick-icon">♙</span><span><strong>Usuarios y permisos</strong><small>Crear, habilitar y asignar accesos</small></span><b>→</b></a>{% endif %}
 </div>
 <div class="section-title"><div><h2>Resumen financiero</h2><p>Mes actual · excluye comprobantes anulados</p></div>{% if can('reportes') %}<a class="text-link" href="{{ url_for('main.report') }}">Ver reporte completo →</a>{% endif %}</div>
-<div class="stats-grid">
-  <article class="stat-card"><div class="stat-top"><span>Ventas del mes</span><span class="stat-symbol green">↗</span></div><strong>$ {{ metrics.sales|money }}</strong><small class="trend neutral">Comprobantes vigentes</small></article>
-  <article class="stat-card"><div class="stat-top"><span>Utilidad bruta</span><span class="stat-symbol burgundy">▤</span></div><strong>$ {{ metrics.gross_profit|money }}</strong><small class="trend neutral">Ventas menos costo vendido</small></article>
-  <article class="stat-card"><div class="stat-top"><span>Inventario al costo CPP</span><span class="stat-symbol gold">▦</span></div><strong>$ {{ dashboard.inventory.products|sum(attribute='cost_total')|money }}</strong><small class="trend neutral">{{ dashboard.inventory.products|length }} productos activos</small></article>
-  <article class="stat-card"><div class="stat-top"><span>Promedio por venta</span><span class="stat-symbol blue">◉</span></div><strong>$ {{ metrics.average_sale|money }}</strong><small class="trend neutral">{{ metrics.invoice_count }} comprobantes emitidos</small></article>
-</div>
-<div class="stats-grid">
-  <article class="stat-card"><div class="stat-top"><span>Utilidad neta operativa</span></div><strong>$ {{ metrics.operating_profit|money }}</strong><small class="trend neutral">Utilidad bruta menos gastos operativos</small></article>
-  <article class="stat-card"><div class="stat-top"><span>Compras del período</span></div><strong>$ {{ metrics.purchases|money }}</strong><small class="trend neutral">Entradas de inventario</small></article>
-  <article class="stat-card"><div class="stat-top"><span>Gastos operativos</span></div><strong>$ {{ metrics.expenses|money }}</strong><small class="trend neutral">No incluye compras ni mermas</small></article>
-  <article class="stat-card"><div class="stat-top"><span>Mermas valorizadas</span></div><strong>$ {{ metrics.shrinkages|money }}</strong><small class="trend neutral">Costo de las bajas del período</small></article>
-  <article class="stat-card"><div class="stat-top"><span>Flujo neto de caja</span></div><strong>$ {{ metrics.cash_flow|money }}</strong><small class="trend neutral">Cobros menos egresos</small></article>
+<div class="stats-grid dashboard-stats">
+  <article class="stat-card"><div class="stat-top"><span>Ventas del mes</span><span class="stat-symbol green">↗</span></div><strong>USD {{ metrics.sales|money }}</strong><small class="stat-period">Mes actual</small><p class="stat-description">Total facturado en USD (comprobantes vigentes del mes, excluye anulados).</p></article>
+  <article class="stat-card"><div class="stat-top"><span>Utilidad bruta</span><span class="stat-symbol burgundy">▤</span></div><strong>USD {{ metrics.gross_profit|money }}</strong><small class="stat-period">Mes actual</small><p class="stat-description">Margen bruto en USD (Ventas del mes menos costo CPP de lo vendido).</p></article>
+  <article class="stat-card"><div class="stat-top"><span>Inventario al costo CPP</span><span class="stat-symbol gold">▦</span></div><strong>USD {{ dashboard.inventory.products|sum(attribute='cost_total')|money }}</strong><small class="stat-period">Mes actual</small><p class="stat-description">Valorización actual en USD de existencias ({{ dashboard.inventory.products|length }} productos activos).</p></article>
+  <article class="stat-card"><div class="stat-top"><span>Promedio por venta</span><span class="stat-symbol blue">◉</span></div><strong>USD {{ metrics.average_sale|money }}</strong><small class="stat-period">Mes actual</small><p class="stat-description">Ticket promedio en USD por comprobante vigente emitido en el mes.</p></article>
+  <article class="stat-card"><div class="stat-top"><span>Utilidad neta operativa</span></div><strong>USD {{ metrics.operating_profit|money }}</strong><small class="stat-period">Mes actual</small><p class="stat-description">Resultado operativo en USD (Utilidad bruta menos gastos operativos).</p></article>
+  <article class="stat-card"><div class="stat-top"><span>Compras del período</span></div><strong>USD {{ metrics.purchases|money }}</strong><small class="stat-period">Mes actual</small><p class="stat-description">Total en USD de entradas de inventario registradas en el mes.</p></article>
+  <article class="stat-card"><div class="stat-top"><span>Gastos operativos</span></div><strong>USD {{ metrics.expenses|money }}</strong><small class="stat-period">Mes actual</small><p class="stat-description">Total en USD de egresos operativos del mes (no incluye compras ni mermas).</p></article>
+  <article class="stat-card"><div class="stat-top"><span>Mermas valorizadas</span></div><strong>USD {{ metrics.shrinkages|money }}</strong><small class="stat-period">Mes actual</small><p class="stat-description">Costo total en USD de bajas y pérdidas de inventario del mes.</p></article>
+  <article class="stat-card"><div class="stat-top"><span>Flujo neto de caja</span></div><strong>USD {{ metrics.cash_flow|money }}</strong><small class="stat-period">Mes actual</small><p class="stat-description">Saldo neto en USD (Cobros recibidos menos egresos pagados en el mes).</p></article>
 </div>
 <div class="dashboard-grid">
   <section class="card">
