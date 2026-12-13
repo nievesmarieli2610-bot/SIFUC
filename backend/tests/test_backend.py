@@ -18,6 +18,7 @@ from app.models import (
     EquipmentLoan,
     ExchangeRate,
     Invoice,
+    InvoiceItem,
     InvoicePayment,
     InvoicePaymentReversal,
     InvoicePaymentRefund,
@@ -25,6 +26,7 @@ from app.models import (
     LoanableEquipment,
     PasswordResetToken,
     Product,
+    ProductBarcode,
     PurchaseItem,
     ServerSessionRecord,
     Supplier,
@@ -37,11 +39,13 @@ from app.models import (
 from app.services.common import business_now, business_today, utc_now
 from app.services.administration import get_company, update_company
 from app.services.bcv_service import current_rate, parse_official_rate, sync_official_rate
-from app.services.accounting import build_report, financial_metrics
+from app.services.accounting import build_report, financial_metrics, inventory_snapshot
 from app.services.cash import cash_overview
 from app.services.email import EmailDeliveryError
+from app.services.catalog import adjust_stock, archive_product, list_inventory_movements, save_product
 from app.services.inventory_catalog import create_product_presentation
 from app.services.purchases import create_purchase
+from app.services.sales import create_invoice, void_invoice
 from app.services.security import hash_password_reset_token
 from migrate import migration_008, migration_013
 
@@ -218,6 +222,296 @@ def test_costs_keep_four_decimal_places_through_purchase(app):
         ))
         assert product.cost == Decimal("1.8724")
         assert item.unit_cost == Decimal("1.2345")
+
+
+def test_save_product_rejects_barcode_used_by_another_product(app):
+    with app.app_context():
+        root = db.session.scalar(db.select(User).where(User.username == "root"))
+        save_product({
+            "code": "LEGACY-BARCODE",
+            "name": "Producto con código legado",
+            "category": "Prueba",
+            "unit": "unidad",
+            "cost": "1.0000",
+            "price": "2.0000",
+            "minimum": 0,
+            "stock": 0,
+            "barcode": "LEGACY123",
+        }, root.id)
+        with pytest.raises(ValueError, match="ya está asignado"):
+            save_product({
+                "code": "DUPLICATE-LEGACY",
+                "name": "Producto duplicado",
+                "category": "Prueba",
+                "unit": "unidad",
+                "cost": "1.0000",
+                "price": "2.0000",
+                "minimum": 0,
+                "stock": 0,
+                "barcode": "LEGACY123",
+            }, root.id)
+
+        db.session.add(ProductBarcode(
+            barcode="PRESENTATION123",
+            product_code="TEST-001",
+        ))
+        db.session.commit()
+        with pytest.raises(ValueError, match="ya está asignado"):
+            save_product({
+                "code": "DUPLICATE-PRESENTATION",
+                "name": "Producto duplicado",
+                "category": "Prueba",
+                "unit": "unidad",
+                "cost": "1.0000",
+                "price": "2.0000",
+                "minimum": 0,
+                "stock": 0,
+                "barcode": "PRESENTATION123",
+            }, root.id)
+
+
+def test_archive_product_requires_zero_stock(app):
+    with app.app_context():
+        root = db.session.scalar(db.select(User).where(User.username == "root"))
+        save_product({
+            "code": "ARCHIVE-001",
+            "name": "Producto por archivar",
+            "category": "Prueba",
+            "unit": "unidad",
+            "cost": "1.0000",
+            "price": "2.0000",
+            "minimum": 0,
+            "stock": 1,
+            "reason": "Existencia inicial",
+        }, root.id)
+        with pytest.raises(ValueError, match="existencia a cero"):
+            archive_product("ARCHIVE-001", root.id)
+
+        adjust_stock({
+            "code": "ARCHIVE-001",
+            "kind": "AJUSTE",
+            "direction": "salida",
+            "quantity": 1,
+            "reason": "Llevar existencia a cero",
+        }, root.id)
+        archive_product("ARCHIVE-001", root.id)
+        assert db.session.get(Product, "ARCHIVE-001").active is False
+
+
+@pytest.mark.parametrize("direction", [None, "arriba"])
+def test_adjust_stock_requires_explicit_direction_for_adjustment(app, direction):
+    with app.app_context():
+        root = db.session.scalar(db.select(User).where(User.username == "root"))
+        payload = {
+            "code": "TEST-001",
+            "kind": "AJUSTE",
+            "quantity": 1,
+            "reason": "Ajuste inválido",
+        }
+        if direction is not None:
+            payload["direction"] = direction
+        with pytest.raises(ValueError, match="direction"):
+            adjust_stock(payload, root.id)
+        assert db.session.get(Product, "TEST-001").stock == Decimal("5.0000")
+
+
+def test_inventory_movement_list_filters_product_in_sql(app):
+    with app.app_context():
+        root = db.session.scalar(db.select(User).where(User.username == "root"))
+        save_product({
+            "code": "OTHER-001",
+            "name": "Otro producto",
+            "category": "Prueba",
+            "unit": "unidad",
+            "cost": "1.0000",
+            "price": "2.0000",
+            "minimum": 0,
+            "stock": 1,
+            "reason": "Existencia inicial",
+        }, root.id)
+        rows = list_inventory_movements(product_code="TEST-001")
+        assert rows
+        assert {row["product_code"] for row in rows} == {"TEST-001"}
+
+
+def test_active_presentation_sale_purchase_and_void_preserve_operation_metadata(app):
+    with app.app_context():
+        root = db.session.scalar(db.select(User).where(User.username == "root"))
+        presentation = create_product_presentation("TEST-001", {
+            "name": "Caja 10",
+            "conversion_factor": 10,
+            "cost_usd": "1.0000",
+            "pricing_mode": "manual",
+            "price_usd": "1.23",
+        }, root.id)
+
+        purchase = create_purchase({
+            "supplier": "Proveedor presentación",
+            "items": [
+                {
+                    "code": "TEST-001",
+                    "presentation_id": presentation.id,
+                    "quantity": 1,
+                    "unit_cost": "1.2345",
+                },
+                {
+                    "code": "TEST-001",
+                    "presentation_id": presentation.id,
+                    "quantity": 1,
+                    "unit_cost": "1.2345",
+                },
+            ],
+        }, root.id)
+        purchase_item = db.session.scalar(db.select(PurchaseItem).where(
+            PurchaseItem.purchase_number == purchase["number"]
+        ))
+        assert purchase_item.quantity == Decimal("20.0000")
+        assert purchase_item.presentation_quantity == 2
+        assert purchase_item.base_unit_delta == 20
+
+        invoice, _ = create_invoice({
+            "customer": "Cliente presentación",
+            "items": [{
+                "code": "TEST-001",
+                "presentation_id": presentation.id,
+                "quantity": 1,
+            }],
+            "payments": [{"method": "Efectivo USD", "amount": "1.23"}],
+        }, root.id)
+        invoice_item = db.session.scalar(db.select(InvoiceItem).where(
+            InvoiceItem.invoice_number == invoice.number
+        ))
+        assert invoice_item.quantity == Decimal("10.0000")
+        assert invoice_item.unit_price == Decimal("0.1230")
+        assert invoice_item.quantity * invoice_item.unit_price == invoice_item.line_total
+
+        void_invoice(invoice.number, "Anulación de prueba", root.id)
+        cancellation = db.session.scalar(db.select(InventoryMovement).where(
+            InventoryMovement.reference == invoice.number,
+            InventoryMovement.kind == "ANULACION",
+        ))
+        assert cancellation.presentation_id == presentation.id
+        assert cancellation.presentation_quantity == 1
+        assert cancellation.base_unit_delta == 10
+        assert cancellation.exchange_rate_snapshot == invoice.rate
+
+        presentation.is_active = False
+        db.session.commit()
+        with pytest.raises(ValueError, match="no está activa"):
+            create_purchase({
+                "supplier": "Proveedor inactivo",
+                "items": [{
+                    "code": "TEST-001",
+                    "presentation_id": presentation.id,
+                    "quantity": 1,
+                    "unit_cost": "1.2345",
+                }],
+            }, root.id)
+        with pytest.raises(ValueError, match="no está activa"):
+            create_invoice({
+                "customer": "Cliente inactivo",
+                "items": [{
+                    "code": "TEST-001",
+                    "presentation_id": presentation.id,
+                    "quantity": 1,
+                }],
+                "payments": [{"method": "Efectivo USD", "amount": "1.23"}],
+            }, root.id)
+
+
+def test_purchase_repeated_presentations_reject_conflicting_costs(app):
+    with app.app_context():
+        root = db.session.scalar(db.select(User).where(User.username == "root"))
+        presentation = create_product_presentation("TEST-001", {
+            "name": "Caja conflicto",
+            "conversion_factor": 5,
+            "cost_usd": "1.00",
+            "pricing_mode": "manual",
+            "price_usd": "2.00",
+        }, root.id)
+        with pytest.raises(ValueError, match="contradictorias"):
+            create_purchase({
+                "supplier": "Proveedor conflicto",
+                "items": [
+                    {
+                        "code": "TEST-001",
+                        "presentation_id": presentation.id,
+                        "quantity": 1,
+                        "unit_cost": "1.0000",
+                    },
+                    {
+                        "code": "TEST-001",
+                        "presentation_id": presentation.id,
+                        "quantity": 1,
+                        "unit_cost": "1.0001",
+                    },
+                ],
+            }, root.id)
+
+
+def test_inventory_snapshot_keeps_archived_product_with_historical_stock(app):
+    with app.app_context():
+        root = db.session.scalar(db.select(User).where(User.username == "root"))
+        product = Product(
+            code="ARCH-001",
+            name="Producto archivado",
+            category="Prueba",
+            unit="unidad",
+            stock=Decimal("3.0000"),
+            stock_base_units=3,
+            minimum=Decimal("0"),
+            minimum_base_units=1,
+            cost=Decimal("2.0000"),
+            price=Decimal("3.0000"),
+            active=True,
+        )
+        db.session.add(product)
+        db.session.flush()
+        db.session.add(InventoryMovement(
+            product_code=product.code,
+            kind="APERTURA",
+            quantity=Decimal("3.0000"),
+            unit_cost=product.cost,
+            reference="ARCH-HISTORICAL",
+            note="Saldo inicial histórico",
+            occurred_at=utc_now() - timedelta(days=1),
+            user_id=root.id,
+        ))
+        db.session.commit()
+        adjust_stock({
+            "code": "ARCH-001",
+            "kind": "AJUSTE",
+            "direction": "salida",
+            "quantity": 3,
+            "reason": "Cerrar existencia antes de archivar",
+        }, root.id)
+        archive_product("ARCH-001", root.id)
+
+        snapshot = inventory_snapshot(business_today() - timedelta(days=1))
+        archived = next(item for item in snapshot["products"] if item["code"] == "ARCH-001")
+        assert archived["stock"] == Decimal("3.0000")
+
+
+def test_average_sale_counts_only_current_emitted_invoices(app):
+    with app.app_context():
+        root = db.session.scalar(db.select(User).where(User.username == "root"))
+        active_invoice, _ = create_invoice({
+            "customer": "Factura vigente",
+            "items": [{"code": "TEST-001", "quantity": 1}],
+            "payments": [{"method": "Efectivo USD", "amount": "10.00"}],
+        }, root.id)
+        cancelled_invoice, _ = create_invoice({
+            "customer": "Factura anulada",
+            "items": [{"code": "TEST-001", "quantity": 1}],
+            "payments": [{"method": "Efectivo USD", "amount": "10.00"}],
+        }, root.id)
+        void_invoice(cancelled_invoice.number, "Anulación de prueba", root.id)
+
+        metrics = financial_metrics(business_today(), business_today())
+        assert active_invoice.status == "EMITIDA"
+        assert metrics["sales"] == Decimal("10.00")
+        assert metrics["average_sale"] == Decimal("10.00")
+        assert metrics["invoice_count"] == 1
 
 
 def login(client, role="admin"):

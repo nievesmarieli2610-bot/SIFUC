@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from sqlalchemy import or_
 
-from app.models import InventoryMovement, Product, db
+from app.models import InventoryMovement, Product, ProductBarcode, db
 from app.services.audit import record_event
 from app.services.common import (
     decimal_value,
@@ -69,6 +69,21 @@ def save_product(payload, actor_id, *, code=None):
         is_new = product is None
         if not is_new and not product.active:
             raise ValueError("El producto está archivado.")
+        if barcode:
+            legacy_owner = db.session.scalar(
+                db.select(Product.code).where(
+                    Product.barcode == barcode,
+                    Product.code != clean_code,
+                ).limit(1)
+            )
+            presentation_owner = db.session.scalar(
+                db.select(ProductBarcode.product_code).where(
+                    ProductBarcode.barcode == barcode,
+                    ProductBarcode.product_code != clean_code,
+                ).limit(1)
+            )
+            if legacy_owner or presentation_owner:
+                raise ValueError("El código de barras ya está asignado a otro producto.")
         if is_new:
             product = Product(
                 code=clean_code,
@@ -86,6 +101,7 @@ def save_product(payload, actor_id, *, code=None):
             db.session.add(product)
             db.session.flush()
         else:
+            old_cost = product.cost
             old_price = product.price
             product.name = name
             product.category = category or "General"
@@ -95,6 +111,8 @@ def save_product(payload, actor_id, *, code=None):
             product.cost = cost
             product.price = price
             product.barcode = barcode
+            if old_cost != cost:
+                record_event("productos", "costo_cambiado", f"{product.code}: {old_cost} -> {cost}", actor=actor_id)
             if old_price != price:
                 record_event("productos", "precio_cambiado", f"{product.code}: {old_price} -> {price}", actor=actor_id)
 
@@ -131,6 +149,8 @@ def archive_product(code, actor_id):
         raise LookupError("No se encontró el producto.")
     if not product.active:
         raise ValueError("El producto ya está archivado.")
+    if product_stock_base_units(product) > 0:
+        raise ValueError("Lleva la existencia a cero mediante ajuste o merma antes de archivar el producto.")
     product.active = False
     record_event("productos", "producto_archivado", product.code, actor=actor_id)
     db.session.commit()
@@ -143,9 +163,12 @@ def adjust_stock(payload, actor_id):
     reason = str(payload.get("reason") or "").strip()[:300]
     if not code or kind not in {"MERMA", "AJUSTE"}:
         raise ValueError("Selecciona un producto y tipo de movimiento válido.")
+    direction = str(payload.get("direction") or "").strip().lower()
+    if kind == "AJUSTE" and direction not in {"entrada", "salida"}:
+        raise ValueError("Para un ajuste indica explícitamente direction como entrada o salida.")
     if not reason:
         raise ValueError("El motivo del movimiento es obligatorio.")
-    signed_amount = -amount if kind == "MERMA" or payload.get("direction") == "salida" else amount
+    signed_amount = -amount if kind == "MERMA" or direction == "salida" else amount
     try:
         product = db.session.execute(
             db.select(Product).where(Product.code == code, Product.active.is_(True)).with_for_update()
@@ -178,7 +201,10 @@ def adjust_stock(payload, actor_id):
 
 
 def list_inventory_movements(*, kind=None, product_code=None, search=""):
-    query = db.select(InventoryMovement).join(Product)
+    query = db.select(InventoryMovement).join(Product).order_by(
+        InventoryMovement.occurred_at,
+        InventoryMovement.id,
+    )
     if kind:
         query = query.where(InventoryMovement.kind == kind)
     if product_code:
@@ -191,11 +217,7 @@ def list_inventory_movements(*, kind=None, product_code=None, search=""):
             InventoryMovement.reference.ilike(term),
             InventoryMovement.note.ilike(term),
         ))
-    rows = db.session.scalars(
-        db.select(InventoryMovement).join(Product).order_by(
-            InventoryMovement.occurred_at, InventoryMovement.id
-        )
-    ).all()
+    rows = db.session.scalars(query).all()
     balances = {}
     enriched = []
     for row in rows:
@@ -212,8 +234,7 @@ def list_inventory_movements(*, kind=None, product_code=None, search=""):
             "balance": balances[row.product_code],
             "note": row.note,
         }
-        if (not kind or row.kind == kind) and (not product_code or row.product_code == product_code):
-            term = search.strip().lower()
-            if not term or term in f"{product.name} {product.code} {row.reference} {row.note}".lower():
-                enriched.append(item)
+        term = search.strip().lower()
+        if not term or term in f"{product.name} {product.code} {row.reference} {row.note}".lower():
+            enriched.append(item)
     return list(reversed(enriched))

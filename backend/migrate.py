@@ -470,6 +470,7 @@ def migration_013(connection):
         ("product_presentations", "cost_usd", "DECIMAL(14,4) NOT NULL"),
         ("compra_items", "costo_unitario", "DECIMAL(14,4) NOT NULL"),
         ("factura_items", "costo_unitario", "DECIMAL(14,4) NOT NULL"),
+        ("factura_items", "precio_unitario", "DECIMAL(14,4) NOT NULL"),
         ("movimientos_inventario", "costo_unitario", "DECIMAL(14,4) NOT NULL"),
     )
     for table, column, definition in precision_columns:

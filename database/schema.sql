@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS factura_items (
   producto_codigo VARCHAR(40) NOT NULL,
   producto_nombre VARCHAR(120) NOT NULL,
   cantidad NUMERIC(14,4) NOT NULL,
-  precio_unitario NUMERIC(12,2) NOT NULL,
+  precio_unitario NUMERIC(14,4) NOT NULL,
   costo_unitario DECIMAL(14,4) NOT NULL,
   subtotal_usd NUMERIC(12,2) NOT NULL,
   impuesto_tipo ENUM('exento', 'iva') NOT NULL DEFAULT 'exento',

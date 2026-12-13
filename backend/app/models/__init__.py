@@ -294,7 +294,7 @@ class InvoiceItem(db.Model):
     product_code = db.Column("producto_codigo", db.String(40), db.ForeignKey("productos.code", ondelete="RESTRICT"), nullable=False)
     product_name = db.Column("producto_nombre", db.String(120), nullable=False)
     quantity = db.Column("cantidad", db.Numeric(14, 4), nullable=False)
-    unit_price = db.Column("precio_unitario", db.Numeric(12, 2), nullable=False)
+    unit_price = db.Column("precio_unitario", db.Numeric(14, 4), nullable=False)
     unit_cost = db.Column("costo_unitario", db.Numeric(14, 4), nullable=False)
     line_total = db.Column("subtotal_usd", db.Numeric(12, 2), nullable=False)
     presentation_id = db.Column(BIGINT(unsigned=True))

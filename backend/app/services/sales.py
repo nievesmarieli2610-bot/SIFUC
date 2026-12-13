@@ -1,5 +1,5 @@
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
 from flask import current_app
@@ -116,6 +116,8 @@ def create_invoice(payload, actor_id):
             presentation = db.session.get(ProductPresentation, presentation_id)
             if presentation is None or presentation.product_code != code:
                 raise ValueError("La presentación no pertenece al producto seleccionado.")
+            if not presentation.is_active:
+                raise ValueError("La presentación seleccionada no está activa.")
             base_quantity = presentation_quantity * presentation.conversion_factor
         else:
             base_quantity = presentation_quantity
@@ -150,6 +152,10 @@ def create_invoice(payload, actor_id):
             if presentation_id is not None:
                 presentation_id = strict_integer(presentation_id, "Presentación", minimum=1)
                 presentation = db.session.get(ProductPresentation, presentation_id)
+                if presentation is None or presentation.product_code != product.code:
+                    raise ValueError("La presentación no pertenece al producto seleccionado o no está activa.")
+                if not presentation.is_active:
+                    raise ValueError("La presentación seleccionada no está activa.")
                 base_quantity = presentation_quantity * presentation.conversion_factor
             else:
                 presentation = None
@@ -158,6 +164,11 @@ def create_invoice(payload, actor_id):
             if operative_price is None:
                 raise ValueError("La presentación no tiene precio USD configurado.")
             line_total = money(operative_price * Decimal(presentation_quantity))
+            unit_price = (
+                (line_total / Decimal(base_quantity)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                if presentation
+                else product.price
+            )
             subtotal += line_total
             invoice_items.append({
                 "product": product,
@@ -166,6 +177,7 @@ def create_invoice(payload, actor_id):
                 "presentation_quantity": presentation_quantity,
                 "base_quantity": base_quantity,
                 "line_total": line_total,
+                "unit_price": unit_price,
             })
         subtotal = money(subtotal)
         discount_raw = payload.get("discount", "0")
@@ -217,7 +229,7 @@ def create_invoice(payload, actor_id):
                 presentation_quantity=item["presentation_quantity"],
                 base_unit_delta=-item["base_quantity"],
                 exchange_rate_snapshot=rate,
-                unit_price=product.price,
+                unit_price=item["unit_price"],
                 unit_cost=product.cost,
                 line_total=item["line_total"],
             ))
@@ -523,6 +535,10 @@ def void_invoice(number, reason, actor_id):
                 product_code=product.code,
                 kind="ANULACION",
                 quantity=item.quantity,
+                presentation_id=item.presentation_id,
+                presentation_quantity=item.presentation_quantity,
+                base_unit_delta=int(item.quantity),
+                exchange_rate_snapshot=invoice.rate,
                 unit_cost=item.unit_cost,
                 reference=invoice.number,
                 note=f"Anulación: {clean_reason}",

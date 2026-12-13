@@ -37,7 +37,8 @@ def create_purchase(payload, actor_id):
         }]
     if not isinstance(raw_items, list) or not raw_items or len(raw_items) > 60:
         raise ValueError("Agrega entre uno y 60 productos a la compra.")
-    items_by_code = {}
+    items_by_key = {}
+    costs_by_code = {}
     for raw in raw_items:
         if not isinstance(raw, dict):
             raise ValueError("Hay un ítem de compra con formato inválido.")
@@ -52,18 +53,25 @@ def create_purchase(payload, actor_id):
             presentation = db.session.get(ProductPresentation, presentation_id)
             if presentation is None or presentation.product_code != code:
                 raise ValueError("La presentación no pertenece al producto seleccionado.")
+            if not presentation.is_active:
+                raise ValueError("La presentación seleccionada no está activa.")
             base_quantity = presentation_quantity * presentation.conversion_factor
         else:
             presentation_id = None
             base_quantity = presentation_quantity
-        previous = items_by_code.get(code)
+        previous_cost = costs_by_code.get(code)
+        if previous_cost is not None and previous_cost != unit_cost:
+            raise ValueError(f"Elimina las líneas contradictorias de {code} o usa un solo costo unitario.")
+        costs_by_code[code] = unit_cost
+
+        key = (code, presentation_id)
+        previous = items_by_key.get(key)
         if previous:
-            if previous["unit_cost"] != unit_cost:
-                raise ValueError(f"Elimina la línea duplicada de {code} o usa un solo costo unitario.")
             previous["quantity"] += base_quantity
             previous["presentation_quantity"] += presentation_quantity
         else:
-            items_by_code[code] = {
+            items_by_key[key] = {
+                "code": code,
                 "quantity": base_quantity,
                 "presentation_quantity": presentation_quantity,
                 "presentation_id": presentation_id,
@@ -79,7 +87,7 @@ def create_purchase(payload, actor_id):
 
     try:
         products = {}
-        for code in sorted(items_by_code):
+        for code in sorted({item["code"] for item in items_by_key.values()}):
             product = db.session.execute(
                 db.select(Product).where(Product.code == code, Product.active.is_(True)).with_for_update()
             ).scalar_one_or_none()
@@ -101,7 +109,8 @@ def create_purchase(payload, actor_id):
         db.session.flush()
         total = Decimal("0")
         item_count = Decimal("0")
-        for code, item in items_by_code.items():
+        for item in items_by_key.values():
+            code = item["code"]
             product = products[code]
             old_stock = Decimal(product_stock_base_units(product))
             new_stock = old_stock + item["quantity"]

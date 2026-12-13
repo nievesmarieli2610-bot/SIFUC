@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import and_, or_
 
@@ -15,9 +15,8 @@ from app.models import (
     Purchase,
     db,
 )
-from app.services.catalog import list_inventory_movements
 from app.services.bcv_service import effective_rate_for_day, require_report_rates_available
-from app.services.common import money
+from app.services.common import FOUR_PLACES, money
 from app.services.common import business_midnight_utc, business_today
 from app.services.purchases import list_purchases
 from app.services.sales import list_invoices
@@ -42,9 +41,7 @@ def _dt(day):
 
 def inventory_snapshot(as_of):
     end = _dt(as_of + timedelta(days=1))
-    products = db.session.scalars(
-        db.select(Product).where(Product.active.is_(True)).order_by(Product.name)
-    ).all()
+    products = db.session.scalars(db.select(Product).order_by(Product.name)).all()
     movements = db.session.scalars(
         db.select(InventoryMovement)
         .where(InventoryMovement.occurred_at < end)
@@ -70,7 +67,7 @@ def inventory_snapshot(as_of):
                 if next_stock > 0:
                     average_cost = (
                         (average_cost * stock + movement.unit_cost * movement.quantity) / next_stock
-                    ).quantize(Decimal("0.0001"))
+                    ).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
                     has_cost_history = True
                 stock = next_stock
             else:
@@ -79,6 +76,8 @@ def inventory_snapshot(as_of):
             average_cost = product.cost
         cost_total = money(average_cost * stock)
         sale_total = money(product.price * stock)
+        if not product.active and stock == 0:
+            continue
         rows.append({
             "code": product.code,
             "name": product.name,
@@ -108,12 +107,38 @@ def _expense_rows(start, end):
 def _inventory_event_rows(start, end):
     start_at = _dt(start)
     end_at = _dt(end + timedelta(days=1))
+    rows = db.session.execute(
+        db.select(InventoryMovement, Product)
+        .join(Product, InventoryMovement.product_code == Product.code)
+        .where(
+            InventoryMovement.occurred_at >= start_at,
+            InventoryMovement.occurred_at < end_at,
+        )
+        .order_by(InventoryMovement.occurred_at, InventoryMovement.id)
+    ).all()
+    balances = {}
+    enriched = []
+    for movement, product in rows:
+        balances[movement.product_code] = (
+            balances.get(movement.product_code, Decimal("0")) + movement.quantity
+        )
+        enriched.append({
+            "id": movement.id,
+            "date": movement.occurred_at,
+            "type": movement.kind,
+            "product": product.name,
+            "product_code": product.code,
+            "reference": movement.reference,
+            "quantity": movement.quantity,
+            "balance": balances[movement.product_code],
+            "note": movement.note,
+        })
     return [{
         **row,
         "event_date": row["date"].strftime("%Y-%m-%d %H:%M"),
         "kind": row["type"],
         "name": row["product"],
-    } for row in list_inventory_movements() if start_at <= row["date"] < end_at]
+    } for row in reversed(enriched)]
 
 
 def financial_metrics(start, end):
@@ -131,6 +156,7 @@ def financial_metrics(start, end):
             Invoice.voided_at < after_end,
         )
     ).all()
+    active_invoices = [invoice for invoice in invoices if invoice.status == "EMITIDA"]
     sales_total = sum((invoice.total for invoice in invoices), Decimal("0")) - sum(
         (invoice.total for invoice in voided_invoices),
         Decimal("0"),
@@ -205,9 +231,9 @@ def financial_metrics(start, end):
         "collected": money(cash_collected),
         "paid": money(cash_paid),
         "cash_flow": money(cash_collected - cash_paid),
-        "average_sale": money(sales_total / len(invoices)) if invoices else Decimal("0"),
+        "average_sale": money(sales_total / len(active_invoices)) if active_invoices else Decimal("0"),
         "payment_methods": payments_by_method,
-        "invoice_count": len(invoices),
+        "invoice_count": len(active_invoices),
     }
 
 
