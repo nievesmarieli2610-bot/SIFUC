@@ -3,18 +3,28 @@ from decimal import Decimal
 from io import BytesIO
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, send_file, session, url_for
+from sqlalchemy.exc import IntegrityError
 
-from app.models import CashClosing, Company, db
+from app.models import CashClosing, Company, Supplier, db
 from app.services.accounting import build_report, dashboard_data
 from app.services.administration import get_company, list_audit_events
 from app.services.bcv_service import RateBlockedError, current_rate
 from app.services.cash import cash_overview
 from app.services.catalog import list_inventory_movements, list_products
-from app.services.expenses import list_expenses
+from app.services.expenses import list_expenses, list_shrinkages
 from app.services.purchases import list_purchases
 from app.services.sales import get_invoice
 from app.services.sales import list_payment_follow_up
-from app.services.loans import get_loan, list_equipment, list_equipment_movements, list_loans
+from app.services.loans import (
+    EQUIPMENT_LOCATIONS,
+    EQUIPMENT_STATES,
+    EQUIPMENT_TYPES,
+    confirm_equipment_csv,
+    get_loan,
+    list_equipment_import_preview,
+    list_equipment_movements,
+    preview_equipment_csv,
+)
 from app.services.security import login_required, permission_required, root_required
 from app.services.common import business_midnight_utc, business_today
 from app.services.security import current_user
@@ -79,7 +89,7 @@ def pos():
         "pos.html",
         title="Punto de venta",
         products=list_products(),
-        payment_methods=["Efectivo USD", "Efectivo Bs", "Pago Móvil", "Transferencia", "Punto de Venta"],
+        payment_methods=["Pago Móvil", "Efectivo", "Transferencia", "Otro"],
         payment_destinations=(company.payment_destinations or {}) if company else {},
         rate=rate or 0,
     )
@@ -101,9 +111,64 @@ def equipment_loans():
     return render_template(
         "loans.html",
         title="Préstamos de equipos",
-        equipment=list_equipment(),
-        loans=list_loans(),
+        equipment_states=EQUIPMENT_STATES,
+        equipment_availability=("DISPONIBLE", "PRESTADO"),
+        equipment_locations=EQUIPMENT_LOCATIONS,
+        equipment_types=EQUIPMENT_TYPES,
+        selected_state=request.args.get("estado", ""),
+        selected_availability=request.args.get("disponibilidad", ""),
+        selected_location=request.args.get("lugar", ""),
+        selected_search=request.args.get("q", ""),
+        selected_date_from=request.args.get("desde", ""),
+        selected_date_to=request.args.get("hasta", ""),
     )
+
+
+@main.route("/prestamos/importar-csv", methods=["GET", "POST"])
+@permission_required("prestamos", write=True)
+def import_equipment_csv():
+    if request.method == "POST":
+        try:
+            batch = preview_equipment_csv(request.files.get("file"), session["user_id"])
+            preview = list_equipment_import_preview(batch.id)
+            return render_template(
+                "equipment_import.html",
+                title="Importar equipos por CSV",
+                batch_id=batch.id,
+                filename=batch.filename,
+                rows=preview["rows"],
+                equipment_states=EQUIPMENT_STATES,
+            )
+        except (ValueError, LookupError) as error:
+            flash(str(error), "error")
+    return render_template(
+        "equipment_import.html",
+        title="Importar equipos por CSV",
+        batch_id=None,
+        filename=None,
+        rows=[],
+        equipment_states=EQUIPMENT_STATES,
+    )
+
+
+@main.post("/prestamos/importar-csv/<int:batch_id>/confirmar")
+@permission_required("prestamos", write=True)
+def confirm_import_equipment_csv(batch_id):
+    corrections = {
+        str(row_number).strip(): value
+        for row_number, value in request.form.items()
+        if row_number.startswith("state_")
+        for value in [value]
+    }
+    corrections = {key.replace("state_", "", 1): value for key, value in corrections.items()}
+    try:
+        confirm_equipment_csv(batch_id, corrections, session["user_id"])
+        flash("Lote de equipos aplicado correctamente.", "success")
+    except (ValueError, LookupError, IntegrityError) as error:
+        db.session.rollback()
+        flash(str(error), "error")
+        return redirect(url_for("main.import_equipment_csv"))
+    return redirect(url_for("main.equipment_loans"))
 
 
 @main.get("/prestamos/<int:loan_id>/constancia")
@@ -131,6 +196,7 @@ def purchases():
         title="Compras y entradas",
         purchases=rows,
         products=list_products(),
+        suppliers=db.session.scalars(db.select(Supplier).where(Supplier.is_active.is_(True)).order_by(Supplier.name)).all(),
         metrics={
             "count": len(rows),
             "total": sum((row["total"] for row in rows), start=0),
@@ -148,23 +214,14 @@ def expenses():
     products = list_products()
     start_at = business_midnight_utc(start)
     end_at = business_midnight_utc(end)
-    movements = [
-        row for row in list_inventory_movements(kind="MERMA")
-        if start_at <= row["date"] < end_at
-    ]
-    shrinkages = [{
-        "date": row["date"].strftime("%Y-%m-%d"),
-        "product": row["product"],
-        "quantity": abs(row["quantity"]),
-        "reason": row["note"],
-        "user": "",
-    } for row in movements]
     return render_template(
         "expenses.html",
         title="Gastos y mermas",
         expenses=list_expenses(business_midnight_utc(start), business_midnight_utc(end)),
-        shrinkages=shrinkages,
+        shrinkages=list_shrinkages(start_at, end_at),
         products=products,
+        period_start=start.isoformat(),
+        period_end=end.isoformat(),
         payment_methods=["Efectivo USD", "Efectivo Bs", "Pago Móvil", "Transferencia", "Punto de Venta"],
     )
 

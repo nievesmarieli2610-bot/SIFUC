@@ -406,16 +406,35 @@ class InvoicePaymentRefund(db.Model):
 class LoanableEquipment(db.Model):
     __tablename__ = "equipos_prestables"
     __table_args__ = (
-        CheckConstraint("disponibilidad IN ('DISPONIBLE', 'PRESTADO')", name="ck_loan_equipment_availability"),
+        CheckConstraint(
+            "disponibilidad IN ('DISPONIBLE', 'PRESTADO', 'EN REPARACIÓN', 'DESINCORPORADO')",
+            name="ck_loan_equipment_availability",
+        ),
         Index("ix_loan_equipment_availability_name", "disponibilidad", "nombre"),
     )
 
     id = db.Column(BIGINT(unsigned=True), primary_key=True)
     code = db.Column("codigo", db.String(60), nullable=False, unique=True)
     name = db.Column("nombre", db.String(150), nullable=False)
+    manufacturer = db.Column("fabricante", db.String(150), nullable=False, default="", server_default="")
+    equipment_type = db.Column("tipo", db.String(60), nullable=False, default="Otros", server_default="Otros")
+    model = db.Column("modelo", db.String(150), nullable=False, default="", server_default="")
+    serial_number = db.Column("numero_serie", db.String(100), nullable=False, default="", server_default="")
+    serial_uc = db.Column("serial_uc", db.String(100), nullable=False, default="", server_default="")
+    inventory_number = db.Column("numero_inventario", db.String(100), nullable=False, default="", server_default="")
+    state = db.Column("estado", db.Enum("Bueno", "Dañado", "Reparar", "Desincorporar"), nullable=False, default="Bueno", server_default="Bueno")
+    location = db.Column("lugar", db.String(150), nullable=False, default="", server_default="")
+    alternate_user = db.Column("usuario_alternativo", db.String(150), nullable=False, default="", server_default="")
+    quantity_reference = db.Column("referencia_cantidad", db.String(100), nullable=False, default="", server_default="")
     technical_description = db.Column("descripcion_tecnica", db.Text, nullable=False, default="")
     condition_notes = db.Column("observaciones_estado", db.String(500), nullable=False, default="")
-    availability = db.Column("disponibilidad", db.Enum("DISPONIBLE", "PRESTADO"), nullable=False, default="DISPONIBLE")
+    observations = db.Column("observaciones", db.Text, nullable=False, default="")
+    availability = db.Column(
+        "disponibilidad",
+        db.Enum("DISPONIBLE", "PRESTADO", "EN REPARACIÓN", "DESINCORPORADO"),
+        nullable=False,
+        default="DISPONIBLE",
+    )
     created_at = db.Column("creado_en", db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column("actualizado_en", db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
     loans = db.relationship("EquipmentLoan", back_populates="equipment")

@@ -16,6 +16,9 @@ document.addEventListener("DOMContentLoaded", () => {
           body: JSON.stringify(values),
         });
         onSuccess(result, values);
+        if (form.id === "expense-form" || form.id === "shrinkage-form") {
+          document.dispatchEvent(new Event("expenses:updated"));
+        }
         form.closest("dialog")?.close();
         form.reset();
       } catch (error) {
@@ -128,33 +131,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const expenseForm = document.getElementById("expense-form");
   if (expenseForm) {
-    submitJsonForm(expenseForm, () => "/api/egresos", () => "POST", (expense) => {
-      const body = document.getElementById("expenses-table-body");
-      if (body) {
-        body.querySelector("tr td[colspan]")?.closest("tr")?.remove();
-        const row = body.insertRow(0);
-        cell(row, expense.date);
-        cell(row, expense.concept);
-        cell(row, expense.category);
-        cell(row, expense.method);
-        cell(row, `$ ${money(expense.amount)}`, "align-right amount");
-      }
+    submitJsonForm(expenseForm, () => "/api/egresos", () => "POST", () => {
       toast("Gasto registrado.");
     });
   }
 
   const shrinkageForm = document.getElementById("shrinkage-form");
   if (shrinkageForm) {
-    submitJsonForm(shrinkageForm, () => "/api/mermas", () => "POST", (result) => {
-      const body = document.querySelector("#shrinkages tbody");
-      if (body) {
-        const row = body.insertRow(0);
-        cell(row, result.date);
-        cell(row, result.product.name);
-        cell(row, `−${result.quantity}`, "align-right negative");
-        cell(row, result.reason);
-        cell(row, "Registrado");
-      }
+    submitJsonForm(shrinkageForm, () => "/api/mermas", () => "POST", () => {
       toast("Merma registrada y stock actualizado.");
     });
   }

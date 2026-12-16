@@ -11,12 +11,18 @@
 <div id="report-results">
 <div class="report-downloads">
   <span>Descargar este período:</span>
+  <label class="filter-label">Formato de salida <select id="report-format-select"><option value="pdf">PDF</option><option value="xlsx">Excel .xlsx</option></select></label>
   <a class="btn btn-secondary btn-sm" href="{{ url_for('main.download_report', file_format='pdf', desde=start_date, hasta=end_date, tipo=report_type) }}">↓ PDF</a>
   <a class="btn btn-secondary btn-sm" href="{{ url_for('main.download_report', file_format='xlsx', desde=start_date, hasta=end_date, tipo=report_type) }}">↓ Excel (.xlsx)</a>
 </div>
 {% if report_type == 'equipos' %}
 <section class="card report-summary"><div class="card-heading"><div><h2>Vista previa · movimientos de equipos</h2><p>{{ start_date }} — {{ end_date }} · salidas al prestar y entradas al devolver</p></div><span class="soft-label">{{ report.summary.total }} movimientos</span></div>
   <div class="report-kpis"><div><small>SALIDAS POR PRÉSTAMO</small><strong>{{ report.summary.exits }}</strong><span>Equipos entregados a receptores</span></div><div><small>ENTRADAS POR DEVOLUCIÓN</small><strong>{{ report.summary.entries }}</strong><span>Equipos recibidos de vuelta</span></div><div><small>TOTAL DEL PERÍODO</small><strong>{{ report.summary.total }}</strong><span>Eventos de movimiento</span></div></div>
+</section>
+<section class="card section-gap"><div class="card-heading"><div><h2>Estado físico y desincorporación</h2><p>Clasificación actual de los equipos por estado.</p></div></div>
+  <div class="table-wrap"><table><thead><tr><th>ESTADO</th><th>CÓDIGO / INVENTARIO</th><th>EQUIPO</th><th>UBICACIÓN</th><th>SITUACIÓN</th></tr></thead><tbody>
+    {% for item in report.equipment_status %}<tr><td><span class="badge">{{ item.state }}</span></td><td class="code">{{ item.code }} · {{ item.inventory_number or '—' }}</td><td>{{ item.name }} · {{ item.manufacturer or '—' }} · {{ item.model or '—' }}</td><td>{{ item.location or '—' }}</td><td>{{ 'Activo en oficina' if item.active_office else 'Desincorporar definitivamente' }}</td></tr>{% else %}<tr><td colspan="5">No hay equipos registrados.</td></tr>{% endfor %}
+  </tbody></table></div>
 </section>
 <section class="card section-gap"><div class="card-heading"><div><h2>Detalle de movimientos</h2><p>Previsualiza estos registros antes de descargar el archivo.</p></div></div>
   <div class="table-wrap"><table><thead><tr><th>FECHA Y HORA</th><th>MOVIMIENTO</th><th>PRÉSTAMO</th><th>CÓDIGO</th><th>EQUIPO</th><th>RECIBE</th><th>IDENTIFICACIÓN</th><th>CONTACTO</th><th>ENTREGÓ</th><th>CONDICIÓN</th></tr></thead><tbody>

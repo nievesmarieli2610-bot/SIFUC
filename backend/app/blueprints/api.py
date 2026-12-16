@@ -1,7 +1,9 @@
+from datetime import datetime, timedelta
+
 from flask import Blueprint, abort, jsonify, request, session, url_for
 
 from app.services.bcv_service import is_rate_blocked_today, set_manual_rate, sync_official_rate
-from app.services.common import business_today
+from app.services.common import business_midnight_utc, business_today
 from app.services.cash import cash_overview, confirm_closing, save_draft
 from app.services.catalog import archive_product, save_product, adjust_stock
 from app.services.inventory_catalog import (
@@ -10,7 +12,7 @@ from app.services.inventory_catalog import (
     create_supplier,
     link_supplier_product,
 )
-from app.services.expenses import create_expense, create_shrinkage
+from app.services.expenses import create_expense, create_shrinkage, list_expenses, list_shrinkages
 from app.services.imports import confirm_excel, list_preview, preview_excel
 from app.services.purchases import create_purchase
 from app.services.sales import (
@@ -25,6 +27,8 @@ from app.services.sales import (
 from app.services.loans import (
     create_equipment,
     create_loan,
+    list_equipment,
+    list_loans,
     return_loan,
 )
 from app.services.security import current_user, login_required, permission_required, root_required
@@ -140,6 +144,37 @@ def post_invoice_call(invoice_number):
 @permission_required("prestamos", write=True)
 def post_loanable_equipment():
     return json_response(create_equipment(payload(), session["user_id"]), 201)
+
+
+@api.get("/prestamos/inventario")
+@permission_required("prestamos")
+def get_equipment_inventory():
+    date_from_raw = request.args.get("desde", "").strip()
+    date_to_raw = request.args.get("hasta", "").strip()
+    try:
+        date_from = datetime.strptime(date_from_raw, "%Y-%m-%d") if date_from_raw else None
+        date_to = datetime.strptime(date_to_raw, "%Y-%m-%d") + timedelta(days=1) if date_to_raw else None
+    except ValueError:
+        return jsonify(error="Las fechas deben tener formato AAAA-MM-DD."), 400
+    if date_from and date_to and date_from >= date_to:
+        return jsonify(error="El rango de fechas no es válido."), 400
+    filters = {
+        "state": request.args.get("estado") or None,
+        "availability": request.args.get("disponibilidad") or None,
+        "location": request.args.get("lugar") or None,
+        "search": request.args.get("q") or None,
+        "date_from": date_from,
+        "date_to": date_to,
+    }
+    available_equipment = list_equipment(availability="DISPONIBLE")
+    return json_response({
+        "equipment": list_equipment(**filters),
+        "available_equipment": [
+            {key: item[key] for key in ("id", "code", "name")}
+            for item in available_equipment
+        ],
+        "loans": list_loans(**filters),
+    })
 
 
 @api.post("/prestamos")
@@ -290,6 +325,28 @@ def post_expense():
         "method": expense.method,
         "amount": expense.amount,
     }, 201)
+
+
+@api.get("/egresos")
+@permission_required("egresos")
+def get_expenses_and_shrinkages():
+    today = business_today()
+    start_default = today.replace(day=1)
+    start_raw = request.args.get("desde", start_default.isoformat())
+    end_raw = request.args.get("hasta", today.isoformat())
+    try:
+        start_day = datetime.strptime(start_raw, "%Y-%m-%d").date()
+        end_day = datetime.strptime(end_raw, "%Y-%m-%d").date()
+    except ValueError:
+        return jsonify(error="Las fechas deben tener formato AAAA-MM-DD."), 400
+    if start_day > end_day:
+        return jsonify(error="El rango de fechas no es válido."), 400
+    start_at = business_midnight_utc(start_day)
+    end_at = business_midnight_utc(end_day + timedelta(days=1))
+    return json_response({
+        "expenses": list_expenses(start_at, end_at),
+        "shrinkages": list_shrinkages(start_at, end_at),
+    })
 
 
 @api.post("/tasa")

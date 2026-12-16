@@ -1,63 +1,128 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="page-heading"><div><div class="eyebrow">INVENTARIO INDEPENDIENTE</div><h1>Préstamos de equipos</h1><p class="muted">Administra equipos prestables y sus constancias. Este inventario no afecta las existencias de venta.</p></div></div>
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">INVENTARIO INDEPENDIENTE</div>
+    <h1>Equipos y préstamos</h1>
+    <p class="muted">Consulta el inventario físico y sigue cada entrega y devolución.</p>
+  </div>
+</div>
 
-{% if is_admin %}
-<section class="card loan-card">
-  <div class="card-heading"><div><h2>Registrar equipo prestable</h2><p>Los equipos se guardan en un inventario separado de los productos de venta.</p></div></div>
-  <form class="loan-form" id="equipment-form">
-    <label>Código de barras / código único<input name="code" maxlength="60" required autocomplete="off" placeholder="Escanea o escribe el código"></label>
-    <label>Nombre del equipo<input name="name" maxlength="150" required></label>
-    <label class="loan-full">Información / descripción técnica<textarea name="technical_description" maxlength="5000" rows="2"></textarea></label>
-    <label class="loan-full">Observaciones de estado<textarea name="condition_notes" maxlength="500" rows="2"></textarea></label>
-    <div class="loan-form-actions"><button class="btn btn-primary" type="submit">Guardar equipo</button></div>
+<section class="card equipment-filters-card" aria-label="Filtros de búsqueda avanzada">
+  <form class="equipment-filters" id="equipment-filters">
+    <label class="filter-label">Estado del equipo
+      <select name="estado"><option value="">Todos</option>{% for state in equipment_states %}<option value="{{ state }}" {{ 'selected' if selected_state == state else '' }}>{{ state }}</option>{% endfor %}</select>
+    </label>
+    <label class="filter-label">Disponibilidad
+      <select name="disponibilidad"><option value="">Todos</option>{% for availability in equipment_availability %}<option value="{{ availability }}" {{ 'selected' if selected_availability == availability else '' }}>{{ availability }}</option>{% endfor %}</select>
+    </label>
+    <label class="filter-label">Ubicación / lugar
+      <select name="lugar"><option value="">Todos</option>{% for location in equipment_locations %}<option value="{{ location }}" {{ 'selected' if selected_location == location else '' }}>{{ location }}</option>{% endfor %}</select>
+    </label>
+    <label class="search-box equipment-search"><span aria-hidden="true">⌕</span><input name="q" type="search" value="{{ selected_search }}" placeholder="Serial UC, número de serie o inventario" autocomplete="off"></label>
+    <label class="filter-label">Desde<input name="desde" type="date" value="{{ selected_date_from }}"></label>
+    <label class="filter-label">Hasta<input name="hasta" type="date" value="{{ selected_date_to }}"></label>
+    <button class="btn btn-primary btn-sm" type="submit">Buscar</button>
+    <button class="btn btn-secondary btn-sm" type="reset">Limpiar</button>
   </form>
 </section>
 
-<section class="card loan-card">
-  <div class="card-heading"><div><h2>Registrar préstamo</h2><p>Se genera una constancia de entrega independiente del ticket de venta.</p></div></div>
-  <form class="loan-form" id="loan-form">
-    <label>Escanear o escribir el código del equipo
-      <input id="loan-equipment-code" type="text" list="available-equipment-codes" maxlength="60" required autocomplete="off" autocapitalize="characters" placeholder="Enfoca aquí el lector o escribe el código" aria-describedby="loan-equipment-help">
-      <datalist id="available-equipment-codes">{% for item in equipment if item.availability == 'DISPONIBLE' %}<option value="{{ item.code }}" data-equipment-id="{{ item.id }}" data-equipment-name="{{ item.name }}"></option>{% endfor %}</datalist>
+<div class="equipment-actions">
+  {% if is_admin %}
+  <button class="btn btn-secondary" type="button" data-open-dialog="equipment-import-dialog">📥 Importar CSV</button>
+  <button class="btn btn-primary" type="button" data-open-dialog="equipment-dialog">＋ Registro manual</button>
+  <button class="btn btn-secondary" type="button" data-open-dialog="equipment-loan-dialog">↗ Registrar préstamo</button>
+  {% else %}
+  <a class="btn btn-secondary" href="{{ url_for('main.import_equipment_csv') }}">📥 Importar CSV</a>
+  {% endif %}
+</div>
+
+<div class="equipment-tabs" role="tablist" aria-label="Vistas del inventario">
+  <button class="equipment-tab is-active" id="equipment-tab-all" type="button" role="tab" aria-selected="true" aria-controls="equipment-results" data-equipment-view="all">📦 Inventario General</button>
+  <button class="equipment-tab" id="equipment-tab-loaned" type="button" role="tab" aria-selected="false" aria-controls="equipment-results" data-equipment-view="loaned">🔄 Equipos Prestados</button>
+  <button class="equipment-tab" id="equipment-tab-repair" type="button" role="tab" aria-selected="false" aria-controls="equipment-results" data-equipment-view="repair">🛠️ Mantenimiento / Reparación</button>
+  <button class="equipment-tab" id="equipment-tab-retired" type="button" role="tab" aria-selected="false" aria-controls="equipment-results" data-equipment-view="retired">🚫 Desincorporados / Bajas</button>
+  <button class="equipment-tab" id="equipment-tab-history" type="button" role="tab" aria-selected="false" aria-controls="equipment-results" data-equipment-view="history">📋 Historial de Entradas y Salidas</button>
+</div>
+
+<section class="card equipment-results" id="equipment-results" role="tabpanel" aria-labelledby="equipment-tab-all" data-can-return="{{ 'true' if is_admin else 'false' }}">
+  <div class="card-heading">
+    <div><h2 id="equipment-results-title">Inventario General</h2><p id="equipment-results-summary" aria-live="polite">Cargando equipos…</p></div>
+    <span class="soft-label" id="equipment-results-count">0 registros</span>
+  </div>
+  <div class="table-wrap">
+    <table class="equipment-table">
+      <thead id="equipment-table-head"></thead>
+      <tbody id="equipment-table-body"><tr><td class="equipment-empty" colspan="8">Cargando registros…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="table-bottom equipment-pagination">
+    <span id="equipment-page-summary" aria-live="polite"></span>
+    <div class="equipment-page-controls">
+      <button class="btn btn-secondary btn-sm" type="button" id="equipment-page-prev" disabled>← Anterior</button>
+      <span id="equipment-page-number">1 / 1</span>
+      <button class="btn btn-secondary btn-sm" type="button" id="equipment-page-next" disabled>Siguiente →</button>
+    </div>
+  </div>
+</section>
+
+{% if is_admin %}
+<dialog class="modal" id="equipment-dialog">
+  <form class="modal-content" id="equipment-form">
+    <div class="modal-heading"><div><span class="modal-icon">▣</span><span><h2>Registro manual de equipo</h2><p>Completa la ficha del inventario físico.</p></span></div><button class="icon-button" type="button" data-dialog-close aria-label="Cerrar">×</button></div>
+    <div class="form-grid">
+      <label>Código único<input name="code" maxlength="60" required autocomplete="off"></label>
+      <label>Nombre<input name="name" maxlength="150" required></label>
+      <label>Fabricante<input name="manufacturer" maxlength="150"></label>
+      <label>Tipo<select name="type">{% for type in equipment_types %}<option>{{ type }}</option>{% endfor %}</select></label>
+      <label>Modelo<input name="model" maxlength="150"></label>
+      <label>Número de serie<input name="serial_number" maxlength="100"></label>
+      <label>Serial UC<input name="serial_uc" maxlength="100"></label>
+      <label>Número de inventario<input name="inventory_number" maxlength="100"></label>
+      <label>Estado<select name="state">{% for state in equipment_states %}<option>{{ state }}</option>{% endfor %}</select></label>
+      <label>Ubicación<select name="location"><option value="Depósito">Depósito</option>{% for location in equipment_locations if location != 'Depósito' %}<option>{{ location }}</option>{% endfor %}<option value="">Sin ubicación</option></select></label>
+      <label>Usuario alternativo<input name="alternate_user" maxlength="150"></label>
+      <label>Referencia cantidad<input name="quantity_reference" maxlength="100"></label>
+      <label class="full-field">Información técnica<textarea name="technical_description" maxlength="5000" rows="2"></textarea></label>
+      <label class="full-field">Observaciones de estado<textarea name="condition_notes" maxlength="500" rows="2"></textarea></label>
+      <label class="full-field">Observaciones<textarea name="observations" maxlength="5000" rows="2"></textarea></label>
+    </div>
+    <div class="modal-actions"><button class="btn btn-secondary" type="button" data-dialog-cancel>Cancelar</button><button class="btn btn-primary" type="submit">Guardar equipo</button></div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="equipment-loan-dialog">
+  <form class="modal-content loan-form" id="loan-form">
+    <div class="modal-heading"><div><span class="modal-icon">↗</span><span><h2>Registrar préstamo</h2><p>Se genera una constancia de entrega independiente del ticket de venta.</p></span></div><button class="icon-button" type="button" data-dialog-close aria-label="Cerrar">×</button></div>
+    <label class="full-field">Equipo disponible
+      <input id="loan-equipment-code" type="text" list="available-equipment-codes" maxlength="60" required autocomplete="off" autocapitalize="characters" placeholder="Escanea o escribe el código" aria-describedby="loan-equipment-help">
+      <datalist id="available-equipment-codes"></datalist>
       <input id="loan-equipment-id" type="hidden" name="equipment_id">
-      <small id="loan-equipment-help" class="table-sub">Lector USB/Bluetooth tipo teclado: escanea aquí y presiona Enter. También puedes escribir el código manualmente.</small>
+      <small id="loan-equipment-help" class="table-sub">Escanea el código o selecciónalo de la lista.</small>
       <span id="loan-equipment-status" class="table-sub" role="status" aria-live="polite"></span>
     </label>
     <div><span class="field-label">Quién entrega</span><strong>{{ current_user.full_name }}</strong></div>
-    <label>Nombre completo de quien recibe<input name="recipient_name" maxlength="150" required></label>
+    <label>Nombre de quien recibe<input name="recipient_name" maxlength="150" required></label>
     <label>Cédula / identificación<input name="recipient_identity" maxlength="40" required></label>
     <label>Teléfono o departamento<input name="recipient_contact" maxlength="120" required></label>
     <label>Fecha prevista de devolución<input name="expected_return_date" type="date"></label>
-    <label>Condición al entregar<input name="condition_at_delivery" maxlength="500" placeholder="Se usa el estado del equipo si se deja vacío"></label>
-    <label>Lugar / departamento de entrega<input name="delivery_location" maxlength="150"></label>
-    <label class="loan-full">Observaciones<textarea name="observations" maxlength="5000" rows="2"></textarea></label>
-    <div class="loan-form-actions"><button class="btn btn-primary" type="submit" {% if not equipment|selectattr('availability', 'equalto', 'DISPONIBLE')|list %}disabled{% endif %}>Registrar préstamo y generar constancia</button></div>
+    <label>Condición al entregar<input name="condition_at_delivery" maxlength="500"></label>
+    <label>Lugar de entrega<input name="delivery_location" maxlength="150"></label>
+    <label class="full-field">Observaciones<textarea name="observations" maxlength="5000" rows="2"></textarea></label>
+    <div class="modal-actions"><button class="btn btn-secondary" type="button" data-dialog-cancel>Cancelar</button><button class="btn btn-primary" type="submit">Registrar préstamo</button></div>
   </form>
-</section>
+</dialog>
+
+<dialog class="modal" id="equipment-import-dialog">
+  <form class="modal-content" method="post" enctype="multipart/form-data" action="{{ url_for('main.import_equipment_csv') }}">
+    <div class="modal-heading"><div><span class="modal-icon">📥</span><span><h2>Importar equipos desde CSV</h2><p>Se mostrará una vista previa para corregir los estados antes de guardar.</p></span></div><button class="icon-button" type="button" data-dialog-close aria-label="Cerrar">×</button></div>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="field-label">Archivo CSV<input type="file" name="file" accept=".csv,text/csv" required></label>
+    <p class="muted">Columnas: codigo, nombre, fabricante, tipo, modelo, numero_serie, serial_uc, numero_inventario, estado, lugar, usuario_alternativo, referencia_cantidad y observaciones.</p>
+    <div class="modal-actions"><button class="btn btn-secondary" type="button" data-dialog-cancel>Cancelar</button><button class="btn btn-primary" type="submit">Previsualizar CSV</button></div>
+  </form>
+</dialog>
 {% endif %}
 
-<section class="card loan-card">
-  <div class="card-heading"><div><h2>Inventario de equipos prestables</h2><p>{{ equipment|length }} equipos registrados</p></div></div>
-  <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>EQUIPO / DETALLE</th><th>ESTADO</th><th>OBSERVACIONES</th></tr></thead><tbody>
-    {% for item in equipment %}<tr><td class="code">{{ item.code }}</td><td><strong>{{ item.name }}</strong><br><span class="table-sub">{{ item.technical_description }}</span></td><td><span class="badge {{ 'badge-success' if item.availability == 'DISPONIBLE' else 'badge-warn' }}">{{ item.availability }}</span></td><td>{{ item.condition_notes or '—' }}</td></tr>
-    {% else %}<tr><td colspan="4">Todavía no hay equipos prestables registrados.</td></tr>{% endfor %}
-  </tbody></table></div>
-</section>
-
-<section class="card loan-card">
-  <div class="card-heading"><div><h2>Historial de préstamos</h2><p>{{ loans|length }} constancias registradas</p></div></div>
-  <div class="table-wrap"><table><thead><tr><th>NÚMERO / FECHA</th><th>EQUIPO</th><th>RECIBE</th><th>ENTREGA</th><th>DEVOLUCIÓN PREVISTA</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody>
-    {% for loan in loans %}<tr>
-      <td><strong>{{ loan.number }}</strong><br><span class="table-sub">{{ loan.loaned_at }}</span></td>
-      <td>{{ loan.equipment_code }} · {{ loan.equipment_name }}</td>
-      <td>{{ loan.recipient_name }}<br><span class="table-sub">{{ loan.recipient_identity }} · {{ loan.recipient_contact }}</span></td>
-      <td>{{ loan.delivered_by }}</td>
-      <td>{{ loan.expected_return_date or '—' }}</td>
-      <td><span class="badge {{ 'badge-warn' if loan.status == 'PRESTADO' else 'badge-success' }}">{{ loan.status }}</span></td>
-      <td><div class="loan-actions"><a class="btn btn-secondary btn-sm" href="{{ url_for('main.loan_certificate', loan_id=loan.id) }}">Constancia</a>{% if is_admin and loan.status == 'PRESTADO' %}<button class="btn btn-primary btn-sm" type="button" data-return-loan="{{ loan.id }}">Registrar devolución</button>{% endif %}</div></td>
-    </tr>{% else %}<tr><td colspan="7">No hay préstamos registrados.</td></tr>{% endfor %}
-  </tbody></table></div>
-</section>
 <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/loans.js') }}"></script>
 {% endblock %}

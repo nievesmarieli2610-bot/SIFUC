@@ -1,15 +1,18 @@
 document.addEventListener("DOMContentLoaded", () => {
   const search = document.getElementById("product-search");
   const category = document.getElementById("category-filter");
+  const status = document.getElementById("status-filter");
   const productRows = [...document.querySelectorAll("[data-product-row]")];
   const updateProductList = () => {
     const query = search?.value.trim().toLowerCase() || "";
     const selectedCategory = category?.value || "";
+    const selectedStatus = status?.value || "";
     let visible = 0;
     productRows.forEach((row) => {
       const matchText = `${row.dataset.name} ${row.dataset.code} ${row.dataset.barcode}`.includes(query);
       const matchCategory = !selectedCategory || row.dataset.category === selectedCategory;
-      row.hidden = !(matchText && matchCategory);
+      const matchStatus = !selectedStatus || row.dataset.status === selectedStatus;
+      row.hidden = !(matchText && matchCategory && matchStatus);
       if (!row.hidden) visible += 1;
     });
     const count = document.getElementById("visible-product-count");
@@ -19,6 +22,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   search?.addEventListener("input", updateProductList);
   category?.addEventListener("change", updateProductList);
+  status?.addEventListener("change", updateProductList);
 
   const kardexSearch = document.getElementById("kardex-search");
   const kardexFilter = document.getElementById("kardex-filter");
@@ -81,7 +85,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!match) return null;
     return Number(match[1]) * 100 + Number(`${match[2] || ""}00`.slice(0, 2));
   };
-  const VES_METHODS = ["Efectivo Bs", "Pago Móvil", "Transferencia"];
+  const VES_METHODS = ["Pago Móvil", "Transferencia"];
+  const canonicalMethod = (method) => ({
+    "Pago Móvil": "Pago Móvil",
+    "Efectivo": "Efectivo USD",
+    "Transferencia": "Transferencia",
+    "Otro": "Punto de Venta",
+  })[method] || method;
   const amountForMethod = (payment) => VES_METHODS.includes(payment.method)
     ? Math.round(payment.amountUsdCents * rateMilli / 1000)
     : payment.amountUsdCents;
@@ -396,7 +406,7 @@ document.addEventListener("DOMContentLoaded", () => {
       payments: payments.filter((payment) => payment.amountUsdCents > 0).map((payment) => {
         const destination = paymentDestinations[payment.method] || {};
         return {
-          method: payment.method,
+          method: canonicalMethod(payment.method),
             amount: formatEditableAmount(amountForMethod(payment)),
             currency: currencyForMethod(payment.method).trim(),
             reference: payment.reference,

@@ -32,8 +32,8 @@
     </section>
     <section class="loan-document-section">
       <h2>DETALLE DEL EQUIPO ENTREGADO</h2>
-      <table class="loan-document-table"><thead><tr><th>CÓDIGO</th><th>EQUIPO</th><th>INFORMACIÓN TÉCNICA</th><th>CONDICIÓN AL ENTREGAR</th></tr></thead>
-        <tbody><tr><td>{{ loan.equipment_code }}</td><td>{{ loan.equipment_name }}</td><td>{{ loan.equipment_details or '—' }}</td><td>{{ loan.condition_at_delivery or '—' }}</td></tr></tbody>
+      <table class="loan-document-table"><thead><tr><th>CÓDIGO / INVENTARIO</th><th>EQUIPO / FABRICANTE</th><th>MODELO / SERIES</th><th>ESTADO AL ENTREGAR</th></tr></thead>
+        <tbody><tr><td>{{ loan.equipment_code }}<br><span>Nº inventario: {{ loan.equipment_inventory_number or '—' }}</span></td><td>{{ loan.equipment_name }}<br><span>{{ loan.equipment_manufacturer or '—' }}</span></td><td>{{ loan.equipment_model or '—' }}<br><span>Serie: {{ loan.equipment_serial_number or '—' }}</span><br><span>Serial UC: {{ loan.equipment_serial_uc or '—' }}</span></td><td>{{ loan.equipment_state or loan.condition_at_delivery or '—' }}</td></tr></tbody>
       </table>
     </section>
     <section class="loan-document-section">

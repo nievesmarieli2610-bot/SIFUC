@@ -19,6 +19,7 @@ MIGRATION_MANUAL_REFUNDS = "010_manual_payment_refunds"
 MIGRATION_PASSWORD_RESET_HASH = "011_password_reset_token_hash"
 MIGRATION_RECEIPT_TAX_DEFAULTS = "012_nonfiscal_receipt_defaults"
 MIGRATION_HARDENING = "013_forensic_stock_financial_hardening"
+MIGRATION_LOANABLE_EQUIPMENT_FIELDS = "014_loanable_equipment_catalog"
 
 
 def table_exists(connection, table):
@@ -449,6 +450,43 @@ def migration_012(connection):
 
 
 
+def migration_014(connection):
+    if not table_exists(connection, "equipos_prestables"):
+        return
+    columns = (
+        ("fabricante", "VARCHAR(150) NOT NULL DEFAULT ''"),
+        ("tipo", "VARCHAR(60) NOT NULL DEFAULT 'Otros'"),
+        ("modelo", "VARCHAR(150) NOT NULL DEFAULT ''"),
+        ("numero_serie", "VARCHAR(100) NOT NULL DEFAULT ''"),
+        ("serial_uc", "VARCHAR(100) NOT NULL DEFAULT ''"),
+        ("numero_inventario", "VARCHAR(100) NOT NULL DEFAULT ''"),
+        ("estado", "ENUM('Bueno', 'Dañado', 'Reparar', 'Desincorporar') NOT NULL DEFAULT 'Bueno'"),
+        ("lugar", "VARCHAR(150) NOT NULL DEFAULT ''"),
+        ("usuario_alternativo", "VARCHAR(150) NOT NULL DEFAULT ''"),
+        ("referencia_cantidad", "VARCHAR(100) NOT NULL DEFAULT ''"),
+        ("observaciones", "TEXT NOT NULL"),
+    )
+    for column, definition in columns:
+        add_column(connection, "equipos_prestables", column, definition)
+    connection.execute(text(
+        "ALTER TABLE equipos_prestables MODIFY COLUMN disponibilidad "
+        "ENUM('DISPONIBLE', 'PRESTADO', 'EN REPARACIÓN', 'DESINCORPORADO') "
+        "NOT NULL DEFAULT 'DISPONIBLE'"
+    ))
+    if not index_exists(connection, "equipos_prestables", "ix_loan_equipment_state_location"):
+        connection.execute(text(
+            "ALTER TABLE equipos_prestables "
+            "ADD KEY ix_loan_equipment_state_location (estado, lugar)"
+        ))
+    if not constraint_exists(connection, "equipos_prestables", "ck_loan_equipment_availability"):
+        connection.execute(text("""
+            ALTER TABLE equipos_prestables ADD CONSTRAINT ck_loan_equipment_availability
+            CHECK (disponibilidad IN (
+              'DISPONIBLE', 'PRESTADO', 'EN REPARACIÓN', 'DESINCORPORADO'
+            ))
+        """))
+
+
 def migration_002(connection):
     tables = (
         ("productos", "costo"),
@@ -775,6 +813,12 @@ def migrate():
                 print(f"Aplicada migración {MIGRATION_HARDENING}")
             else:
                 print(f"Migración {MIGRATION_HARDENING} ya aplicada")
+            if not is_applied(connection, MIGRATION_LOANABLE_EQUIPMENT_FIELDS):
+                migration_014(connection)
+                mark_applied(connection, MIGRATION_LOANABLE_EQUIPMENT_FIELDS)
+                print(f"Aplicada migración {MIGRATION_LOANABLE_EQUIPMENT_FIELDS}")
+            else:
+                print(f"Migración {MIGRATION_LOANABLE_EQUIPMENT_FIELDS} ya aplicada")
 
 
 if __name__ == "__main__":

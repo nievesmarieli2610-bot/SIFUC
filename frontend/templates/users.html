@@ -14,6 +14,8 @@
   <div class="form-grid">
     <label>Nombre y apellido<input name="name" required placeholder="Ej. Daniela Silva"></label>
     <label>Correo de acceso<input name="email" type="email" required placeholder="nombre@fundaprofaces.org"></label>
+    <label>Rol<select name="role"><option value="Admin">Admin</option><option value="Root" disabled>Root</option></select></label>
+    <label>Estatus<select name="status"><option value="Activo">Activo</option><option value="Desactivado">Desactivado</option></select></label>
     <label class="full-field" id="password-field">Contraseña inicial<input name="password" type="password" minlength="8" required placeholder="Mínimo 8 caracteres"><small id="password-help">El usuario deberá cambiarla al ingresar por primera vez.</small></label>
   </div>
   <fieldset class="permissions-fieldset"><legend>Permisos operativos del admin</legend><p>Selecciona los módulos habilitados para esta cuenta.</p><div class="permission-options">{% for permission in admin_permissions %}<label><input type="checkbox" name="permissions" value="{{ permission.key }}" checked><span>{{ permission.label }}</span></label>{% endfor %}</div></fieldset>

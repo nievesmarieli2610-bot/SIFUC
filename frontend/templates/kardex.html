@@ -3,7 +3,7 @@
 <div class="page-heading"><div><div class="eyebrow">INVENTARIO · TRAZABILIDAD</div><h1>Kardex de inventario</h1><p class="muted">Historial de entradas, salidas y ajustes de existencias.</p></div><a class="btn btn-secondary" href="{{ url_for('main.products') }}">← Volver a productos</a></div>
 <div class="toolbar card">
   <label class="search-box"><span>⌕</span><input id="kardex-search" type="search" placeholder="Buscar producto, referencia o movimiento…"></label>
-  <label class="filter-label">Tipo <select id="kardex-filter"><option value="">Todos los movimientos</option><option>COMPRA</option><option>VENTA</option><option>MERMA</option><option>AJUSTE</option><option>ANULACION</option></select></label>
+  <label class="filter-label">Tipo de movimiento <select id="kardex-filter"><option value="">Todos los movimientos</option><option>APERTURA</option><option>COMPRA</option><option>VENTA</option><option>AJUSTE</option><option>MERMA</option></select></label>
   <label class="filter-label">Producto <select id="kardex-product"><option value="">Todos los productos</option>{% for product in products %}<option value="{{ product.code }}">{{ product.name }}</option>{% endfor %}</select></label>
 </div>
 <section class="card"><div class="card-heading"><div><h2>Movimientos de inventario</h2><p>Saldo resultante por cada operación</p></div><span class="soft-label">Más recientes primero</span></div>

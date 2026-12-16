@@ -208,6 +208,8 @@ document.addEventListener("DOMContentLoaded", () => {
       email,
       username: email.split("@", 1)[0],
       permissions: selectedPermissions,
+      role: form.elements.namedItem("role")?.value === "Root" ? "root" : "admin",
+      active: form.elements.namedItem("status")?.value !== "Desactivado",
     };
     if (!id || passwordInput.value) payload.password = passwordInput.value;
     try {

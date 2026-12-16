@@ -290,14 +290,29 @@ CREATE TABLE IF NOT EXISTS equipos_prestables (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   codigo VARCHAR(60) NOT NULL,
   nombre VARCHAR(150) NOT NULL,
+  fabricante VARCHAR(150) NOT NULL DEFAULT '',
+  tipo VARCHAR(60) NOT NULL DEFAULT 'Otros',
+  modelo VARCHAR(150) NOT NULL DEFAULT '',
+  numero_serie VARCHAR(100) NOT NULL DEFAULT '',
+  serial_uc VARCHAR(100) NOT NULL DEFAULT '',
+  numero_inventario VARCHAR(100) NOT NULL DEFAULT '',
+  estado ENUM('Bueno', 'Dañado', 'Reparar', 'Desincorporar') NOT NULL DEFAULT 'Bueno',
+  lugar VARCHAR(150) NOT NULL DEFAULT '',
+  usuario_alternativo VARCHAR(150) NOT NULL DEFAULT '',
+  referencia_cantidad VARCHAR(100) NOT NULL DEFAULT '',
   descripcion_tecnica TEXT NOT NULL,
   observaciones_estado VARCHAR(500) NOT NULL DEFAULT '',
-  disponibilidad ENUM('DISPONIBLE', 'PRESTADO') NOT NULL DEFAULT 'DISPONIBLE',
+  observaciones TEXT NOT NULL DEFAULT '',
+  disponibilidad ENUM('DISPONIBLE', 'PRESTADO', 'EN REPARACIÓN', 'DESINCORPORADO') NOT NULL DEFAULT 'DISPONIBLE',
   creado_en DATETIME NOT NULL,
   actualizado_en DATETIME NOT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_loan_equipment_code (codigo),
-  KEY ix_loan_equipment_availability_name (disponibilidad, nombre)
+  KEY ix_loan_equipment_availability_name (disponibilidad, nombre),
+  KEY ix_loan_equipment_state_location (estado, lugar),
+  CONSTRAINT ck_loan_equipment_availability CHECK (
+    disponibilidad IN ('DISPONIBLE', 'PRESTADO', 'EN REPARACIÓN', 'DESINCORPORADO')
+  )
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS prestamos_equipos (

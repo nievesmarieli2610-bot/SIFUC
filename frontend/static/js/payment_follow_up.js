@@ -2,8 +2,14 @@
   const isAdmin = Boolean(document.currentScript && document.currentScript.dataset.isAdmin === "true");
 
 document.addEventListener("DOMContentLoaded", () => {
-  const paymentMethods = ["Efectivo USD", "Efectivo Bs", "Pago Móvil", "Transferencia", "Punto de Venta"];
-  const bolivarMethods = new Set(["Efectivo Bs", "Pago Móvil", "Transferencia"]);
+  const paymentMethods = ["Pago Móvil", "Efectivo", "Transferencia", "Otro"];
+  const canonicalMethod = (method) => ({
+    "Pago Móvil": "Pago Móvil",
+    "Efectivo": "Efectivo USD",
+    "Transferencia": "Transferencia",
+    "Otro": "Punto de Venta",
+  })[method] || method;
+  const bolivarMethods = new Set(["Pago Móvil", "Transferencia"]);
 
   function updatePaymentForm(form) {
     const method = form.querySelector('[name="method"]');
@@ -228,9 +234,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const button = form.querySelector('[type="submit"]');
     button.disabled = true;
     try {
+      const formData = Object.fromEntries(new FormData(form));
+      formData.method = canonicalMethod(formData.method);
       await window.apiRequest(`/api/facturas/${encodeURIComponent(form.dataset.addPayment)}/pagos`, {
         method: "POST",
-        body: JSON.stringify(Object.fromEntries(new FormData(form))),
+        body: JSON.stringify(formData),
       });
       await refreshSections();
       window.showToast("Abono registrado correctamente", "success");

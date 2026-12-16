@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">PRÉSTAMOS · IMPORTACIÓN MASIVA</div><h1>Importar equipos desde CSV</h1><p class="muted">Carga el inventario físico y corrige el estado de cada fila antes de confirmar.</p></div><a class="btn btn-secondary" href="{{ url_for('main.equipment_loans') }}">← Volver a préstamos</a></div>
+<section class="card loan-card">
+  <div class="card-heading"><div><h2>Paso 1 · Seleccionar archivo</h2><p>Encabezados: codigo, nombre, fabricante, tipo, modelo, numero_serie, serial_uc, numero_inventario, estado, lugar, usuario_alternativo, referencia_cantidad, observaciones.</p></div></div>
+  <form class="loan-form" method="post" enctype="multipart/form-data" action="{{ url_for('main.import_equipment_csv') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="loan-full">Archivo CSV<input type="file" name="file" accept=".csv,text/csv" required></label>
+    <div class="loan-form-actions"><button class="btn btn-primary" type="submit">Previsualizar</button></div>
+  </form>
+</section>
+{% if batch_id %}
+<section class="card loan-card">
+  <div class="card-heading"><div><h2>Paso 2 · Vista previa del lote #{{ batch_id }}</h2><p>{{ filename }}</p></div></div>
+  <form method="post" action="{{ url_for('main.confirm_import_equipment_csv', batch_id=batch_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="table-wrap"><table><thead><tr><th>FILA</th><th>CÓDIGO</th><th>NOMBRE</th><th>ESTADO CORREGIBLE</th><th>RESULTADO</th></tr></thead><tbody>
+      {% for row in rows %}<tr>
+        <td>{{ row.row_number }}</td>
+        <td class="code">{{ row.source_data.codigo or row.source_data.code or '—' }}</td>
+        <td>{{ row.source_data.nombre or row.source_data.name or '—' }}</td>
+        <td><select name="state_{{ row.row_number }}" aria-label="Estado de la fila {{ row.row_number }}">{% for state in equipment_states %}<option {{ 'selected' if (row.source_data.estado == state) else '' }}>{{ state }}</option>{% endfor %}</select></td>
+        <td>{% if row.is_valid %}<span class="badge badge-success">Válida</span>{% else %}<span class="badge badge-danger">{{ row.errors.errors|join(' · ') if row.errors else 'Inválida' }}</span>{% endif %}</td>
+      </tr>{% endfor %}
+    </tbody></table></div>
+    <div class="loan-form-actions"><button class="btn btn-primary" type="submit" onclick="return confirm('¿Guardar este lote como inventario disponible?')">Guardar lote</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

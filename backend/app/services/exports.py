@@ -563,6 +563,18 @@ def build_equipment_movements_xlsx(report, company):
     summary.column_dimensions["B"].width = 42
     summary.sheet_view.showGridLines = False
 
+    status = workbook.create_sheet("Estado y desincorporación")
+    status.append(["Estado", "Código", "Inventario", "Equipo", "Fabricante", "Modelo", "Serial UC", "Número de serie", "Ubicación", "Situación"])
+    for item in report.get("equipment_status", []):
+        status.append([
+            item["state"], item["code"], item["inventory_number"],
+            item["name"], item["manufacturer"], item["model"],
+            item["serial_uc"], item["serial_number"], item["location"],
+            "Activo en oficina" if item["active_office"] else "Desincorporar definitivamente",
+        ])
+    _style_sheet(status)
+    status.freeze_panes = "A2"
+
     output = BytesIO()
     _neutralize_spreadsheet_formulas(workbook)
     workbook.save(output)
@@ -603,6 +615,20 @@ def build_equipment_movements_pdf(report, company):
          "Total", str(report["summary"]["total"])]
     ]
     story.append(_table(summary, [40 * mm, 18 * mm, 48 * mm, 18 * mm, 18 * mm, 18 * mm], header=False))
+    story.append(Spacer(1, 10))
+    story.append(Paragraph("Estado físico y desincorporación", styles["Heading2"]))
+    status_rows = [["Estado", "Código / inventario", "Equipo", "Ubicación", "Situación"]]
+    status_rows.extend([
+        [
+            item["state"],
+            f"{item['code']} · {item['inventory_number'] or '—'}",
+            f"{item['name']} · {item['manufacturer'] or '—'} · {item['model'] or '—'}",
+            item["location"] or "—",
+            "Activo en oficina" if item["active_office"] else "Desincorporar definitivamente",
+        ]
+        for item in report.get("equipment_status", [])
+    ] or [["—", "Sin equipos", "—", "—", "—"]])
+    story.append(_table(status_rows, [35 * mm, 45 * mm, 72 * mm, 45 * mm, 55 * mm]))
     story.append(Spacer(1, 10))
     rows = [[
         "Fecha y hora", "Movimiento", "Préstamo", "Código", "Equipo",

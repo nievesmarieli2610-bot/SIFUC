@@ -1126,6 +1126,37 @@ def test_invoice_can_be_created_with_initial_mobile_payment(client, app):
         assert invoice.payments[0].validation_status == "POR_VALIDAR"
 
 
+def test_expenses_page_switches_between_operating_expenses_and_shrinkages(client):
+    login(client)
+    expense = client.post("/api/egresos", json={
+        "concept": "Servicio eléctrico",
+        "category": "Servicios",
+        "amount": "5.25",
+        "method": "Efectivo USD",
+    })
+    assert expense.status_code == 201, expense.get_json()
+
+    shrinkage = client.post("/api/mermas", json={
+        "code": "TEST-001",
+        "quantity": "1",
+        "reason": "Producto dañado",
+    })
+    assert shrinkage.status_code == 200, shrinkage.get_json()
+
+    page = client.get("/gastos")
+    assert page.status_code == 200
+    assert page.data.count(b"<table") == 1
+    assert b'data-expenses-view="expenses"' in page.data
+    assert b'data-expenses-view="shrinkages"' in page.data
+
+    data = client.get("/api/egresos")
+    assert data.status_code == 200
+    result = data.get_json()
+    assert any(item["concept"] == "Servicio eléctrico" for item in result["expenses"])
+    assert any(item["reason"] == "Producto dañado" for item in result["shrinkages"])
+    assert result["shrinkages"][0]["user"] == "Admin Test"
+
+
 def test_payment_method_migration_repairs_legacy_utf8_enum(app):
     payment_method_enum = (
         "ENUM('Efectivo USD', 'Efectivo Bs', 'Pago MÃ³vil', "
@@ -1166,6 +1197,16 @@ def test_equipment_loans_use_independent_inventory_and_release_on_return(client,
     equipment_response = client.post("/api/equipos-prestables", json={
         "code": "EQ-001",
         "name": "Proyector",
+        "manufacturer": "Epson",
+        "type": "Periféricos/Componentes",
+        "model": "EB-X05",
+        "serial_number": "SN-001",
+        "serial_uc": "UC-001",
+        "inventory_number": "INV-001",
+        "state": "Bueno",
+        "location": "Oficina Principal",
+        "alternate_user": "Usuario alternativo",
+        "quantity_reference": "1 unidad",
         "technical_description": "HDMI, 3500 lm",
         "condition_notes": "Buen estado",
     })
@@ -1174,7 +1215,11 @@ def test_equipment_loans_use_independent_inventory_and_release_on_return(client,
     loan_page = client.get("/prestamos")
     assert b'id="loan-equipment-code"' in loan_page.data
     assert b'id="available-equipment-codes"' in loan_page.data
-    assert b"value=\"EQ-001\"" in loan_page.data
+    assert loan_page.data.count(b"<table") == 1
+    assert b"data-equipment-view=\"history\"" in loan_page.data
+    inventory_response = client.get("/api/prestamos/inventario")
+    assert inventory_response.status_code == 200
+    assert any(item["code"] == "EQ-001" for item in inventory_response.get_json()["available_equipment"])
 
     loan_response = client.post("/api/prestamos", json={
         "equipment_id": equipment_id,
@@ -1198,6 +1243,10 @@ def test_equipment_loans_use_independent_inventory_and_release_on_return(client,
     assert certificate.data.count(b'class="signature-space"') == 2
     assert b"Firma presencial de quien entrega" in certificate.data
     assert b"Firma presencial de quien recibe" in certificate.data
+    assert b"Epson" in certificate.data
+    assert b"EB-X05" in certificate.data
+    assert b"UC-001" in certificate.data
+    assert b"INV-001" in certificate.data
     assert b"Firma digital" not in certificate.data
     assert b"loan-signature-canvas" not in certificate.data
 
@@ -1229,6 +1278,55 @@ def test_equipment_loans_use_independent_inventory_and_release_on_return(client,
         assert equipment.availability == "DISPONIBLE"
         assert loan.returned_at is not None
         assert db.session.get(Product, "TEST-001").stock == Decimal("5.0000")
+
+
+def test_equipment_catalog_filters_csv_preview_and_status_report(client):
+    login(client)
+    created = client.post("/api/equipos-prestables", json={
+        "code": "EQ-FILTER-001",
+        "name": "CPU de prueba",
+        "manufacturer": "Dell",
+        "type": "CPU/Desktop",
+        "model": "OptiPlex",
+        "serial_number": "SER-100",
+        "serial_uc": "UC-100",
+        "inventory_number": "INV-100",
+        "state": "Dañado",
+        "location": "Almacén de Administración",
+    })
+    assert created.status_code == 201
+
+    filtered = client.get("/prestamos", query_string={
+        "estado": "Dañado",
+        "disponibilidad": "DISPONIBLE",
+        "lugar": "Almacén de Administración",
+        "q": "UC-100",
+    })
+    assert filtered.status_code == 200
+    assert b'value="Da\xc3\xb1ado" selected' in filtered.data
+    filtered_data = client.get("/api/prestamos/inventario", query_string={
+        "estado": "Dañado",
+        "disponibilidad": "DISPONIBLE",
+        "lugar": "Almacén de Administración",
+        "q": "UC-100",
+    })
+    assert filtered_data.status_code == 200
+    assert [item["name"] for item in filtered_data.get_json()["equipment"]] == ["CPU de prueba"]
+
+    csv_text = (
+        "codigo,nombre,fabricante,tipo,modelo,numero_serie,serial_uc,"
+        "numero_inventario,estado,lugar,observaciones\n"
+        "EQ-CSV-001,Impresora CSV,HP,Impresora,HP-01,SER-200,"
+        "UC-200,INV-200,Bueno,Oficina Principal,CSV validado\n"
+    )
+    preview = client.post(
+        "/prestamos/importar-csv",
+        data={"file": (BytesIO(csv_text.encode("utf-8")), "equipos.csv")},
+        content_type="multipart/form-data",
+    )
+    assert preview.status_code == 200
+    assert b"EQ-CSV-001" in preview.data
+    assert b'name="state_2"' in preview.data
 
 
 def test_password_recovery_sends_reset_link_out_of_band(client, app, monkeypatch):

@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from app.models import Expense, ExchangeRate, InventoryMovement, Product, db
+from app.models import Expense, InventoryMovement, Product, User, db
 from app.services.audit import record_event
 from app.services.common import (
     money,
@@ -106,4 +106,27 @@ def list_expenses(start=None, end=None):
         "category": row.category,
         "method": row.method,
         "amount": row.amount,
+    } for row in db.session.scalars(query).all()]
+
+
+def list_shrinkages(start=None, end=None):
+    query = (
+        db.select(InventoryMovement)
+        .join(Product)
+        .outerjoin(User, InventoryMovement.user_id == User.id)
+        .where(InventoryMovement.kind == "MERMA")
+        .order_by(InventoryMovement.occurred_at.desc(), InventoryMovement.id.desc())
+    )
+    if start:
+        query = query.where(InventoryMovement.occurred_at >= start)
+    if end:
+        query = query.where(InventoryMovement.occurred_at < end)
+    return [{
+        "id": row.id,
+        "date": row.occurred_at.strftime("%Y-%m-%d"),
+        "product": row.product.name,
+        "product_code": row.product_code,
+        "quantity": abs(row.quantity),
+        "reason": row.note,
+        "user": row.user.full_name if row.user else "—",
     } for row in db.session.scalars(query).all()]
