@@ -1,0 +1,11 @@
+﻿codigo,nombre,fabricante,tipo,modelo,numero_serie,serial_uc,numero_inventario,estado,lugar,usuario_alternativo,referencia_cantidad,observaciones
+UC-00101,CPU Desktop,Lenovo-IBM,Desktop,8142-KSA,L3B9210,UC-00101,003901,Bueno,Almacén de Administración,Juan Pérez,1 UND,Equipo operativo en buen estado
+UC-00102,Impresora Laser,Canon,Impresora,LaserJet 1320n,CN-982143,UC-00102,003902,Bueno,Oficina Principal,María Delgado,1 UND,"Con toner cargado, lista para préstamo"
+UC-00103,Regulador de Voltaje,Tripp Lite,UPS/Regulador,S-VR1000,TL-441029,UC-00103,003903,Reparar,Almacén de Administración,Sin asignar,1 UND,"Falla fusible interno, requiere revisión"
+UC-00104,"Monitor LCD 19""",Siragon,Periférico,MN-190,SRG-77120,UC-00104,003904,Bueno,Depósito de Sistemas,Carlos Mendoza,1 UND,Incluye cables de video y poder
+UC-00105,Teclado USB,Genius,Periférico,K3100,GN-102938,UC-00105,003905,Bueno,Almacén de Administración,Sin asignar,1 UND,Teclado estándar español
+UC-00106,Batería para UPS 12V,Aiteg,Componente,12V-7Ah,ATG-90112,UC-00106,003906,Dañado,Almacén de Administración,Sin asignar,2 UNDS,"No retiene carga, evaluar reemplazo"
+UC-00107,Módulo de Memoria RAM,Kingston,Componente,DDR3 4GB,KNG-33120,UC-00107,003907,Bueno,Almacén de Administración,Sin asignar,4 UNDS,Lote de repuesto para mantenimiento
+UC-00108,CPU Desktop Antiguo,Siragon,Desktop,9637-C27,SRG-10203,UC-00108,003908,Desincorporar,Depósito de Sistemas,Sin asignar,1 UND,Inoperativo por falla en tarjeta madre
+UC-00109,UPS 1000VA,Tripp Lite,UPS/Regulador,LT-128,TL-882104,UC-00109,003909,Bueno,Oficina de Coordinación,Ana Rodríguez,1 UND,Asignado a estación de trabajo
+UC-00110,Balastro Electrónico,OSRAM,Componente,QT-FIT 1x36,OSR-55102,UC-00110,003910,Bueno,Almacén de Administración,Sin asignar,8 UNDS,Repuestos de iluminación para sede
